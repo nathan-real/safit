@@ -58,3 +58,6 @@ app.*.map.json
 
 # Test videos (shared via Drive)
 *.mp4
+
+# Vrais enregistrements rejoués par les tests (test/real_recordings_test.dart).
+!test/fixtures/*.csv

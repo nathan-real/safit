@@ -2,7 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
-/// Session caméra ouverte côté natif (voir HighSpeedCameraPlugin.kt).
+/// Session caméra ouverte côté natif (voir HighSpeedCameraPlugin.kt sur
+/// Android, HighSpeedCameraPlugin.swift sur iPhone).
 class HighSpeedSession {
   HighSpeedSession.fromMap(Map<Object?, Object?> m)
       : textureId = m['textureId'] as int,
@@ -101,7 +102,7 @@ class SampleBatch {
   final int afState;
 }
 
-/// Accès à la caméra haute fréquence (Android uniquement pour l'instant).
+/// Accès à la caméra haute fréquence (Android et iPhone).
 class HighSpeedCameraChannel {
   static const _methods = MethodChannel('safit/highspeed');
   static const _events = EventChannel('safit/highspeed/samples');
@@ -140,8 +141,9 @@ class HighSpeedCameraChannel {
   /// Termine la vidéo ; renvoie son chemin (null si rien n'a été écrit).
   Future<String?> stopRecording() => _methods.invokeMethod<String>('stopRecording');
 
-  /// Dossier où enregistrer les fichiers de mesures, accessible en USB
-  /// (Android/data/fr.ensc.safit/files).
+  /// Dossier où enregistrer les fichiers de mesures : accessible en USB sur
+  /// Android (Android/data/fr.ensc.safit/files), dans l'app « Fichiers » sur
+  /// iPhone (Sur mon iPhone › SAFiT).
   Future<String?> outputDirectory() => _methods.invokeMethod<String>('outputDirectory');
 
   Future<CameraDescription> describe() async {

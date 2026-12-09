@@ -47,7 +47,7 @@ class ServiceRegistry {
   }
 
   /// Ce qu'utilise l'app : compte, historique et réglages enregistrés sur le
-  /// téléphone ; vraie caméra sur Android. La ceinture reste simulée en
+  /// téléphone ; vraie caméra sur Android et iPhone. La ceinture reste simulée en
   /// attendant la version Bluetooth.
   factory ServiceRegistry.forDevice() {
     final store = LocalStore.appDocuments();
@@ -55,7 +55,7 @@ class ServiceRegistry {
     final ergocycle = LocalErgocycleService(store);
     final CameraService camera;
     final TestDataService testData;
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       camera = RealCameraService();
       testData = AutoTestService(
         real: RealTestService(heartRate: heartRate, ergocycle: ergocycle.parameters),

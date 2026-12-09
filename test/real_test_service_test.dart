@@ -20,6 +20,8 @@ class _FakeChannel implements HighSpeedCameraChannel {
   Rect? roi = const Rect.fromLTWH(0.2, 0.4, 0.6, 0.15);
   bool started = false;
   bool stopped = false;
+  bool exposureLocked = false;
+  bool focusLocked = false;
   final _samples = StreamController<SampleBatch>.broadcast(sync: true);
 
   @override
@@ -48,6 +50,12 @@ class _FakeChannel implements HighSpeedCameraChannel {
   @override
   Future<void> stop() async => stopped = true;
 
+  @override
+  Future<void> setExposureLocked(bool locked) async => exposureLocked = locked;
+
+  @override
+  Future<void> setFocusLocked(bool locked) async => focusLocked = locked;
+
   void send(List<int> t, List<double> y) => _samples.add(SampleBatch.fromMap({
         't': Int64List.fromList(t),
         'y': Float32List.fromList(y),
@@ -62,7 +70,9 @@ class _FakeChannel implements HighSpeedCameraChannel {
 
 /// Volant à [cadence] tr/min (côté pédale) pendant [steady] s, puis ralentissement
 /// de [deceleration] tr/min par seconde jusqu'à l'arrêt, puis 2 s immobile.
-/// Renvoie la luminosité image par image (traits noirs = 0,3 ; fond = 0,6).
+/// Renvoie la luminosité image par image (traits noirs = 0,3 ; fond = 0,6),
+/// moyennée pendant la pose comme une vraie caméra (flou de mouvement) :
+/// sans ce flou, l'instant d'un trait ne serait connu qu'à une image près.
 List<double> _wheel({
   required double cadence,
   required double steady,
@@ -77,8 +87,13 @@ List<double> _wheel({
   for (var i = 0; i < total * _fps; i++) {
     final t = i / _fps;
     final rpm = t < steady ? cadence : max(0.0, cadence - deceleration * (t - steady));
-    position += rpm * marksPerRpm / _fps;
-    y.add(position % 1 < 0.3 ? 0.3 : 0.6);
+    const subSteps = 16;
+    var dark = 0;
+    for (var k = 0; k < subSteps; k++) {
+      position += rpm * marksPerRpm / _fps / subSteps;
+      if (position % 1 < 0.3) dark++;
+    }
+    y.add(0.6 - 0.3 * dark / subSteps);
   }
   return y;
 }
@@ -124,15 +139,21 @@ void main() {
     await service.arm(TestProtocol.frictionCalibration);
     expect(channel.started, isTrue);
     expect(service.session.value!.phase, TestPhase.armed);
+    // La caméra règle d'abord lumière et netteté : rien n'est bloqué au départ.
+    expect(channel.exposureLocked, isFalse);
+    expect(channel.focusLocked, isFalse);
 
     // Volant immobile au début : on reste en attente.
-    await play(List.filled(_fps, 0.6));
+    await play(List.filled(_fps + 2, 0.6));
     expect(service.session.value!.phase, TestPhase.armed);
+    // Une seconde de caméra plus tard, exposition et mise au point sont bloquées.
+    expect(channel.exposureLocked, isTrue);
+    expect(channel.focusLocked, isTrue);
 
     // 60 tr/min pendant 5,3 s puis ralentissement de 20 tr/min par seconde.
     await play(
       _wheel(cadence: 60, steady: 5.3, deceleration: 20, ergo: ergo.value),
-      offsetFrames: _fps,
+      offsetFrames: _fps + 2,
     );
 
     final s = service.session.value!;

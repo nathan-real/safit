@@ -23,6 +23,11 @@ import 'test_data_service.dart';
 /// - Fin : plus aucun trait pendant [idleTimeout] (volant arrêté).
 ///
 /// Le temps utilisé est celui des images de la caméra, très précis.
+///
+/// Une seconde après le démarrage de la caméra (le temps qu'elle règle la
+/// lumière et la netteté), l'exposition et la mise au point sont bloquées :
+/// sans ce blocage, les essais du 09/12 perdaient jusqu'à 24 % des images
+/// et l'image s'assombrissait pendant le test.
 class RealTestService implements TestDataService {
   RealTestService({
     required this._heartRate,
@@ -42,6 +47,9 @@ class RealTestService implements TestDataService {
   static const startMarks = 3;
   static const _publishEveryNs = 250000000;
 
+  /// Temps laissé à la caméra pour régler exposition et netteté avant de les bloquer.
+  static const settleNs = 1000000000;
+
   /// Sans aucune image reçue pendant ce temps, la caméra s'est arrêtée.
   static const _cameraSilence = Duration(seconds: 3);
 
@@ -58,6 +66,8 @@ class RealTestService implements TestDataService {
   int? _startNs;
   int? _decelerationStartNs;
   int _lastFrameNs = 0;
+  int? _firstFrameNs;
+  bool _settingsLocked = false;
   int _nextPublishNs = 0;
   final _curve = <(double, double)>[];
 
@@ -74,6 +84,8 @@ class RealTestService implements TestDataService {
     _startNs = null;
     _decelerationStartNs = null;
     _nextPublishNs = 0;
+    _firstFrameNs = null;
+    _settingsLocked = false;
     _curve.clear();
     final first = protocolProgress(protocol, Duration.zero);
     _session.value = TestSession(
@@ -146,7 +158,12 @@ class RealTestService implements TestDataService {
     for (var i = 0; i < batch.timestampsNs.length; i++) {
       final t = batch.timestampsNs[i];
       _lastFrameNs = t;
+      _firstFrameNs ??= t;
       if (detector.add(t, batch.luma[i])) _onMark(detector);
+    }
+    if (!_settingsLocked && _lastFrameNs - _firstFrameNs! >= settleNs) {
+      _settingsLocked = true;
+      unawaited(_lockCameraSettings());
     }
     if (_startNs == null || detector.marks.isEmpty) return;
 
@@ -174,6 +191,18 @@ class RealTestService implements TestDataService {
     } else if (s.phase == TestPhase.deceleration) {
       final point = _turnSpeed(detector, _decelerationStartNs ?? markNs);
       if (point != null) _curve.add(point);
+    }
+  }
+
+  /// Bloque l'exposition et la mise au point à leur réglage du moment.
+  Future<void> _lockCameraSettings() async {
+    try {
+      await _camera.setExposureLocked(true);
+      await _camera.setFocusLocked(true);
+    } on PlatformException {
+      // Caméra arrêtée entre-temps : rien à bloquer.
+    } on MissingPluginException {
+      // Pas de caméra native (tests).
     }
   }
 
