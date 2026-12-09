@@ -10,6 +10,7 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.os.Handler
 import android.os.HandlerThread
@@ -39,7 +40,23 @@ class HighSpeedCamera(context: Context) {
         val sensorOrientation: Int,
         /** Toutes les combinaisons haute vitesse proposées, ex. « 1280x720@240 ». */
         val highSpeedOptions: List<String>,
+        /** Correction d'exposition possible, en pas de [aeCompensationStep] EV. */
+        val aeCompensationMin: Int,
+        val aeCompensationMax: Int,
+        val aeCompensationStep: Double,
     )
+
+    /** Derniers réglages appliqués par la caméra (lus dans les résultats de capture). */
+    class Readings {
+        /** Temps de pose (ns), -1 si inconnu. */
+        @Volatile var exposureTimeNs = -1L
+
+        /** Sensibilité ISO, -1 si inconnue. */
+        @Volatile var iso = -1
+
+        /** État de la mise au point (CONTROL_AF_STATE), -1 si inconnu. */
+        @Volatile var afState = -1
+    }
 
     private val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val thread = HandlerThread("safit-camera", Process.THREAD_PRIORITY_VIDEO).apply { start() }
@@ -50,6 +67,9 @@ class HighSpeedCamera(context: Context) {
     private var targets: List<Surface> = emptyList()
     private var config: Config? = null
     private var exposureLocked = false
+    private var exposureCompensation = 0
+
+    val readings = Readings()
 
     /** Nombre d'images sorties du capteur (pour savoir où se perdent les images). */
     val sensorFrames = AtomicLong(0)
@@ -94,6 +114,9 @@ class HighSpeedCamera(context: Context) {
             highSpeed = true,
             sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90,
             highSpeedOptions = options.map { "${it.first.width}x${it.first.height}@${it.second}" },
+            aeCompensationMin = aeRange(chars).lower,
+            aeCompensationMax = aeRange(chars).upper,
+            aeCompensationStep = aeStep(chars),
         )
     }
 
@@ -113,8 +136,17 @@ class HighSpeedCamera(context: Context) {
             highSpeed = false,
             sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90,
             highSpeedOptions = emptyList(),
+            aeCompensationMin = aeRange(chars).lower,
+            aeCompensationMax = aeRange(chars).upper,
+            aeCompensationStep = aeStep(chars),
         )
     }
+
+    private fun aeRange(chars: CameraCharacteristics): Range<Int> =
+        chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: Range(0, 0)
+
+    private fun aeStep(chars: CameraCharacteristics): Double =
+        chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toDouble() ?: 0.0
 
     @SuppressLint("MissingPermission")
     fun open(config: Config, surfaces: List<Surface>, onReady: () -> Unit, onError: (String) -> Unit) {
@@ -173,7 +205,33 @@ class HighSpeedCamera(context: Context) {
         handler.post { runCatching { startRepeating() } }
     }
 
-    private fun buildRequest(): CaptureRequest {
+    /**
+     * Correction d'exposition, en pas de [Config.aeCompensationStep] EV : négative,
+     * l'image est plus sombre et le temps de pose plus court (moins de flou).
+     * Seul réglage d'exposition accepté en haute vitesse : le temps de pose et
+     * l'ISO restent choisis par la caméra.
+     */
+    fun setExposureCompensation(steps: Int) {
+        val cfg = config
+        exposureCompensation = if (cfg == null) steps else steps.coerceIn(cfg.aeCompensationMin, cfg.aeCompensationMax)
+        handler.post { runCatching { startRepeating() } }
+    }
+
+    /**
+     * Bloque la mise au point là où elle est (ou la relâche). En autofocus vidéo
+     * continu, un déclenchement AF fige l'objectif jusqu'à l'annulation : on
+     * l'envoie une seule fois, la capture répétée continue sans déclenchement.
+     */
+    fun setFocusLocked(locked: Boolean) {
+        handler.post {
+            runCatching {
+                val trigger = if (locked) CameraMetadata.CONTROL_AF_TRIGGER_START else CameraMetadata.CONTROL_AF_TRIGGER_CANCEL
+                capture(buildRequest(trigger))
+            }
+        }
+    }
+
+    private fun buildRequest(afTrigger: Int = CameraMetadata.CONTROL_AF_TRIGGER_IDLE): CaptureRequest {
         val camera = device!!
         val cfg = config!!
         val template = CameraDevice.TEMPLATE_RECORD
@@ -182,6 +240,10 @@ class HighSpeedCamera(context: Context) {
             set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(cfg.fps, cfg.fps))
             set(CaptureRequest.CONTROL_AE_LOCK, exposureLocked)
             set(CaptureRequest.CONTROL_AWB_LOCK, exposureLocked)
+            set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureCompensation)
+            // Le modèle « vidéo » est déjà en autofocus continu (s'il existe) : on ne
+            // touche qu'au déclenchement, pour bloquer ou relâcher la mise au point.
+            set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)
             if (!cfg.highSpeed) {
                 // En haute vitesse ces réglages ne sont pas modifiables ;
                 // en mode normal on coupe tout ce qui retarde ou lisse l'image.
@@ -199,6 +261,9 @@ class HighSpeedCamera(context: Context) {
             result: TotalCaptureResult,
         ) {
             sensorFrames.incrementAndGet()
+            result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { readings.exposureTimeNs = it }
+            result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { readings.iso = it }
+            result.get(CaptureResult.CONTROL_AF_STATE)?.let { readings.afState = it }
         }
     }
 
@@ -209,6 +274,16 @@ class HighSpeedCamera(context: Context) {
             s.setRepeatingBurst(s.createHighSpeedRequestList(request), captureCallback, handler)
         } else {
             s.setRepeatingRequest(request, captureCallback, handler)
+        }
+    }
+
+    /** Envoie une requête ponctuelle (déclenchement AF), sans arrêter la capture répétée. */
+    private fun capture(request: CaptureRequest) {
+        val s = session ?: return
+        if (s is CameraConstrainedHighSpeedCaptureSession) {
+            s.captureBurst(s.createHighSpeedRequestList(request), captureCallback, handler)
+        } else {
+            s.capture(request, captureCallback, handler)
         }
     }
 

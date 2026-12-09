@@ -19,7 +19,8 @@ import java.util.Locale
 /**
  * Pont avec Flutter.
  *
- * - `safit/highspeed` (méthodes) : start, stop, setRoi, setExposureLocked, describe,
+ * - `safit/highspeed` (méthodes) : start, stop, setRoi, setExposureLocked,
+ *   setExposureCompensation, setFocusLocked, describe,
  *   loadRoi, saveRoi (zone de détection mémorisée sur le téléphone),
  *   startRecording, stopRecording, outputDirectory.
  * - `safit/highspeed/samples` (flux) : toutes les ~50 ms, un lot
@@ -76,6 +77,14 @@ class HighSpeedCameraPlugin(private val activity: Activity, engine: FlutterEngin
             }
             "setExposureLocked" -> {
                 camera?.setExposureLocked(call.arguments<Boolean>() == true)
+                result.success(null)
+            }
+            "setExposureCompensation" -> {
+                camera?.setExposureCompensation(call.arguments<Int>() ?: 0)
+                result.success(null)
+            }
+            "setFocusLocked" -> {
+                camera?.setFocusLocked(call.arguments<Boolean>() == true)
                 result.success(null)
             }
             "startRecording" -> {
@@ -209,6 +218,9 @@ class HighSpeedCameraPlugin(private val activity: Activity, engine: FlutterEngin
                                 "cameraId" to config.cameraId,
                                 "sensorOrientation" to config.sensorOrientation,
                                 "highSpeedOptions" to config.highSpeedOptions,
+                                "aeCompensationMin" to config.aeCompensationMin,
+                                "aeCompensationMax" to config.aeCompensationMax,
+                                "aeCompensationStep" to config.aeCompensationStep,
                             ),
                         )
                     }
@@ -284,6 +296,9 @@ class HighSpeedCameraPlugin(private val activity: Activity, engine: FlutterEngin
                 "sensorFrames" to (camera?.sensorFrames?.get() ?: -1L),
                 "encodedFrames" to (video?.encodedFrames?.get() ?: -1L),
                 "lastEncodedNs" to (video?.lastEncodedNs ?: -1L),
+                "exposureTimeNs" to (camera?.readings?.exposureTimeNs ?: -1L),
+                "iso" to (camera?.readings?.iso ?: -1),
+                "afState" to (camera?.readings?.afState ?: -1),
             ),
         )
     }

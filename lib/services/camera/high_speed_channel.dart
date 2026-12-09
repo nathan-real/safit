@@ -14,7 +14,10 @@ class HighSpeedSession {
         highSpeed = m['highSpeed'] as bool,
         cameraId = m['cameraId'] as String,
         sensorOrientation = m['sensorOrientation'] as int,
-        highSpeedOptions = (m['highSpeedOptions'] as List).cast<String>();
+        highSpeedOptions = (m['highSpeedOptions'] as List).cast<String>(),
+        aeCompensationMin = m['aeCompensationMin'] as int? ?? 0,
+        aeCompensationMax = m['aeCompensationMax'] as int? ?? 0,
+        aeCompensationStep = (m['aeCompensationStep'] as num?)?.toDouble() ?? 0;
 
   /// Texture Flutter où s'affiche l'aperçu.
   final int textureId;
@@ -33,6 +36,14 @@ class HighSpeedSession {
 
   /// Modes haute vitesse proposés par le téléphone, ex. « 1280x720@240 ».
   final List<String> highSpeedOptions;
+
+  /// Correction d'exposition possible, en pas de [aeCompensationStep] EV.
+  final int aeCompensationMin;
+  final int aeCompensationMax;
+  final double aeCompensationStep;
+
+  /// Faux si le téléphone ne permet pas de corriger l'exposition.
+  bool get canCompensateExposure => aeCompensationMax > aeCompensationMin && aeCompensationStep > 0;
 }
 
 /// Ce que la caméra du téléphone permet, sans l'allumer.
@@ -59,7 +70,10 @@ class SampleBatch {
         luma = m['y'] as Float32List,
         sensorFrames = m['sensorFrames'] as int,
         encodedFrames = m['encodedFrames'] as int,
-        lastEncodedNs = m['lastEncodedNs'] as int;
+        lastEncodedNs = m['lastEncodedNs'] as int,
+        exposureTimeNs = m['exposureTimeNs'] as int? ?? -1,
+        iso = m['iso'] as int? ?? -1,
+        afState = m['afState'] as int? ?? -1;
 
   /// Horodatage capteur de chaque image analysée (nanosecondes).
   final Int64List timestampsNs;
@@ -76,6 +90,15 @@ class SampleBatch {
   /// Horodatage de la dernière image vidéo encodée (-1 si inconnu) :
   /// l'écart avec la dernière image analysée donne le retard de l'analyse.
   final int lastEncodedNs;
+
+  /// Temps de pose choisi par la caméra (ns, -1 si inconnu).
+  final int exposureTimeNs;
+
+  /// Sensibilité ISO (-1 si inconnue).
+  final int iso;
+
+  /// État de la mise au point (CaptureResult.CONTROL_AF_STATE d'Android, -1 si inconnu).
+  final int afState;
 }
 
 /// Accès à la caméra haute fréquence (Android uniquement pour l'instant).
@@ -103,6 +126,13 @@ class HighSpeedCameraChannel {
 
   Future<void> setExposureLocked(bool locked) =>
       _methods.invokeMethod('setExposureLocked', locked);
+
+  /// Correction d'exposition, en pas de [HighSpeedSession.aeCompensationStep] EV.
+  Future<void> setExposureCompensation(int steps) =>
+      _methods.invokeMethod('setExposureCompensation', steps);
+
+  /// Bloque la mise au point à sa position actuelle, ou la relâche.
+  Future<void> setFocusLocked(bool locked) => _methods.invokeMethod('setFocusLocked', locked);
 
   /// Commence à enregistrer la vidéo ; renvoie le chemin du futur fichier MP4.
   Future<String?> startRecording() => _methods.invokeMethod<String>('startRecording');

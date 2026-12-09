@@ -221,6 +221,21 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
               value: _lab.exposureLocked,
               onChanged: _lab.setExposureLocked,
             ),
+            if (session.canCompensateExposure) _exposureSlider(session, textTheme),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(_exposureReadings(), style: textTheme.bodySmall),
+              ),
+            ),
+            const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
+            SwitchListTile(
+              title: const Text('Bloquer la mise au point'),
+              subtitle: Text(_focusState(), style: textTheme.bodySmall),
+              value: _lab.focusLocked,
+              onChanged: _lab.setFocusLocked,
+            ),
             const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
             ListTile(
               title: const Text('Traits sur le volant'),
@@ -258,6 +273,50 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
       ],
     ];
   }
+
+  /// Curseur de correction d'exposition : vers la gauche, image plus sombre et
+  /// temps de pose plus court, donc des traits moins flous.
+  Widget _exposureSlider(HighSpeedSession session, TextTheme textTheme) {
+    final ev = _lab.exposureCompensationEv;
+    final label = '${ev > 0 ? '+' : ''}${ev.toStringAsFixed(1)} EV';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.sm, 0),
+      child: Row(
+        children: [
+          Text('Exposition', style: textTheme.bodyMedium),
+          Expanded(
+            child: Slider(
+              min: session.aeCompensationMin.toDouble(),
+              max: session.aeCompensationMax.toDouble(),
+              divisions: session.aeCompensationMax - session.aeCompensationMin,
+              value: _lab.exposureCompensation.toDouble(),
+              label: label,
+              onChanged: (v) => _lab.setExposureCompensation(v.round()),
+            ),
+          ),
+          SizedBox(width: 64, child: Text(label, style: textTheme.bodySmall, textAlign: TextAlign.end)),
+        ],
+      ),
+    );
+  }
+
+  String _exposureReadings() {
+    final exposure = _lab.exposureTimeNs;
+    final pose = exposure < 0 ? '—' : '${(exposure / 1e6).toStringAsFixed(2)} ms';
+    final iso = _lab.iso < 0 ? '—' : '${_lab.iso}';
+    return 'Temps de pose : $pose · ISO $iso (plus court = traits moins flous)';
+  }
+
+  /// Libellé de CaptureResult.CONTROL_AF_STATE.
+  String _focusState() => switch (_lab.afState) {
+        4 => 'Bloquée, image nette',
+        5 => 'Bloquée, mais image floue : relâchez et réessayez',
+        1 || 3 => 'Mise au point en cours…',
+        2 => 'Nette (automatique)',
+        6 => 'Floue (automatique)',
+        0 => 'Mise au point automatique',
+        _ => _lab.focusLocked ? 'Bloquée' : 'Bloquez-la une fois l\'image nette',
+      };
 
   static String _fmt(double? value, int decimals, String unit) =>
       value == null ? '--' : '${value.toStringAsFixed(decimals)} $unit';

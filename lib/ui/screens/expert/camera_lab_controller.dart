@@ -29,6 +29,15 @@ class CameraLabController extends ChangeNotifier {
 
   Rect roi = const Rect.fromLTWH(0.2, 0.4, 0.6, 0.15);
   bool exposureLocked = false;
+
+  /// Correction d'exposition, en pas de [HighSpeedSession.aeCompensationStep] EV.
+  int exposureCompensation = 0;
+  bool focusLocked = false;
+
+  /// Derniers réglages appliqués par la caméra (-1 si inconnus).
+  int exposureTimeNs = -1;
+  int iso = -1;
+  int afState = -1;
   int markersPerTurn = 8;
 
   FrameStats stats = FrameStats(nominalFps: 240);
@@ -94,7 +103,11 @@ class CameraLabController extends ChangeNotifier {
       chart.clear();
       _counterHistory.clear();
       _lastAnalyzedNs = 0;
+      exposureCompensation = exposureCompensation.clamp(s.aeCompensationMin, s.aeCompensationMax);
+      if (exposureCompensation != 0) await _camera.setExposureCompensation(exposureCompensation);
       if (exposureLocked) await _camera.setExposureLocked(true);
+      // Le focus n'est bloqué qu'à la demande, une fois l'image nette.
+      focusLocked = false;
     } on PlatformException catch (e) {
       error = e.message ?? e.code;
       await _subscription?.cancel();
@@ -151,6 +164,21 @@ class CameraLabController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setExposureCompensation(int steps) {
+    exposureCompensation = steps;
+    if (isRunning) _camera.setExposureCompensation(steps);
+    notifyListeners();
+  }
+
+  /// Correction d'exposition courante, en EV.
+  double get exposureCompensationEv => exposureCompensation * (session?.aeCompensationStep ?? 0);
+
+  void setFocusLocked(bool value) {
+    focusLocked = value;
+    if (isRunning) _camera.setFocusLocked(value);
+    notifyListeners();
+  }
+
   void setMarkersPerTurn(int value) {
     markersPerTurn = value.clamp(1, 64);
     notifyListeners();
@@ -169,7 +197,10 @@ class CameraLabController extends ChangeNotifier {
           'fps=${s.fps} haute_vitesse=${s.highSpeed}')
       ..writeln('# roi=${r.left.toStringAsFixed(3)},${r.top.toStringAsFixed(3)},'
           '${r.width.toStringAsFixed(3)},${r.height.toStringAsFixed(3)} '
-          'marqueurs_par_tour=$markersPerTurn exposition_bloquee=$exposureLocked')
+          'marqueurs_par_tour=$markersPerTurn exposition_bloquee=$exposureLocked '
+          'correction_ev=${exposureCompensationEv.toStringAsFixed(2)} focus_bloque=$focusLocked')
+      ..writeln('# au debut : temps_de_pose_ms=${exposureTimeNs < 0 ? '?' : (exposureTimeNs / 1e6).toStringAsFixed(3)} '
+          'iso=${iso < 0 ? '?' : iso}')
       ..writeln('# video=${_recordingVideoPath ?? '-'}')
       ..writeln('# instant_trait_ns : instant du passage sous le seuil, interpolé entre deux images')
       ..writeln('timestamp_ns,luminosite,trait,instant_trait_ns');
@@ -225,6 +256,9 @@ class CameraLabController extends ChangeNotifier {
       analysisLagMs = (batch.lastEncodedNs - _lastAnalyzedNs) / 1e6;
     }
     _updateCounters(batch.sensorFrames, batch.encodedFrames);
+    exposureTimeNs = batch.exposureTimeNs;
+    iso = batch.iso;
+    afState = batch.afState;
     notifyListeners();
   }
 
