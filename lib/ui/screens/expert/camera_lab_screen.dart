@@ -38,6 +38,22 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
 
   bool _marksLoaded = false;
 
+  /// Agrandissement de l'aperçu, seulement pour placer la zone plus finement :
+  /// la caméra et l'analyse ne changent pas.
+  double _zoom = 1;
+
+  /// Point de l'aperçu (0..1) qui reste fixe quand on agrandit : le centre de
+  /// la zone au moment du choix du zoom. Il ne suit pas la zone pendant qu'on
+  /// la déplace, sinon l'image bougerait sous le doigt.
+  Offset _zoomFocus = const Offset(0.5, 0.5);
+
+  void _setZoom(double zoom) {
+    setState(() {
+      _zoom = zoom;
+      _zoomFocus = _lab.roi.center;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -154,18 +170,44 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
             aspectRatio: session.previewWidth / session.previewHeight,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppRadius.md),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Texture(textureId: session.textureId),
-                  RoiOverlay(roi: _lab.roi, onChanged: _lab.setRoi),
-                ],
+              // Agrandi autour de [_zoomFocus] : l'image remplit toujours le cadre.
+              child: Transform.scale(
+                scale: _zoom,
+                alignment: Alignment(_zoomFocus.dx * 2 - 1, _zoomFocus.dy * 2 - 1),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Texture(textureId: session.textureId),
+                    RoiOverlay(roi: _lab.roi, onChanged: _lab.setRoi, zoom: _zoom),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
       const SizedBox(height: AppSpacing.sm),
+      Center(
+        child: SegmentedButton<double>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 1, label: Text('×1')),
+            ButtonSegment(value: 2, label: Text('×2')),
+            ButtonSegment(value: 4, label: Text('×4')),
+          ],
+          selected: {_zoom},
+          onSelectionChanged: (v) => _setZoom(v.first),
+        ),
+      ),
+      if (_zoom > 1)
+        Center(
+          child: TextButton.icon(
+            icon: const Icon(Icons.center_focus_strong_outlined, size: 18),
+            label: const Text('Recentrer sur la zone'),
+            onPressed: () => _setZoom(_zoom),
+          ),
+        ),
+      const SizedBox(height: AppSpacing.xs),
       Text(
         'Glissez le rectangle sur les traits ; la poignée ronde le redimensionne.',
         style: textTheme.bodySmall,

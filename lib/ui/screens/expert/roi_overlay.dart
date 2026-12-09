@@ -7,10 +7,14 @@ import '../../../core/theme/app_colors.dart';
 /// On le déplace en le faisant glisser, on le redimensionne par la poignée
 /// en bas à droite. [roi] est en coordonnées 0..1 de l'aperçu.
 class RoiOverlay extends StatefulWidget {
-  const RoiOverlay({super.key, required this.roi, required this.onChanged});
+  const RoiOverlay({super.key, required this.roi, required this.onChanged, this.zoom = 1});
 
   final Rect roi;
   final ValueChanged<Rect> onChanged;
+
+  /// Agrandissement appliqué à l'aperçu (et au rectangle) par l'écran : le cadre
+  /// et la poignée sont réduits d'autant, pour garder leur taille à l'écran.
+  final double zoom;
 
   @override
   State<RoiOverlay> createState() => _RoiOverlayState();
@@ -42,6 +46,7 @@ class _RoiOverlayState extends State<RoiOverlay> {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
         final rect = Rect.fromLTWH(_roi.left * w, _roi.top * h, _roi.width * w, _roi.height * h);
+        final handle = _handle / widget.zoom;
 
         void move(Offset delta) {
           final left = (_roi.left + delta.dx / w).clamp(0.0, 1 - _roi.width);
@@ -64,22 +69,22 @@ class _RoiOverlayState extends State<RoiOverlay> {
                 child: Container(
                   decoration: BoxDecoration(
                     color: AppColors.accent.withValues(alpha: 0.12),
-                    border: Border.all(color: AppColors.accent, width: 2),
+                    border: Border.all(color: AppColors.accent, width: 2 / widget.zoom),
                   ),
                 ),
               ),
             ),
             Positioned(
-              left: rect.right - _handle / 2,
-              top: rect.bottom - _handle / 2,
-              width: _handle,
-              height: _handle,
+              left: rect.right - handle / 2,
+              top: rect.bottom - handle / 2,
+              width: handle,
+              height: handle,
               child: _Draggable(
                 onDrag: resize,
                 child: Center(
                   child: Container(
-                    width: 18,
-                    height: 18,
+                    width: 18 / widget.zoom,
+                    height: 18 / widget.zoom,
                     decoration: const BoxDecoration(
                       color: AppColors.accent,
                       shape: BoxShape.circle,
@@ -114,7 +119,8 @@ class _Draggable extends StatelessWidget {
       },
       child: Listener(
         behavior: HitTestBehavior.opaque,
-        onPointerMove: (e) => onDrag(e.delta),
+        // localDelta : déplacement dans le repère de l'aperçu, même agrandi.
+        onPointerMove: (e) => onDrag(e.localDelta),
         child: child,
       ),
     );

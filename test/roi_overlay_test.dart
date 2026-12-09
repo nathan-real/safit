@@ -62,6 +62,37 @@ void main() {
     expect(roi().height, closeTo(before.height + 40 / 400, 0.01));
   });
 
+  testWidgets('Aperçu agrandi : le rectangle suit le doigt', (tester) async {
+    var roi = const Rect.fromLTWH(0.4, 0.4, 0.2, 0.2);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: StatefulBuilder(
+            builder: (context, setState) => SizedBox(
+              width: 400,
+              height: 400,
+              child: ClipRect(
+                child: Transform.scale(
+                  scale: 2,
+                  child: RoiOverlay(roi: roi, zoom: 2, onChanged: (r) => setState(() => roi = r)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Agrandi ×2 autour du centre : la zone (0,4..0,6) occupe 120..280 à l'écran,
+    // et 100 px à l'écran ne valent plus que 50 px d'aperçu.
+    await tester.dragFrom(const Offset(200, 200), const Offset(100, 0));
+    await tester.pumpAndSettle();
+
+    expect(roi.left, closeTo(0.4 + 50 / 400, 0.01));
+    expect(roi.top, closeTo(0.4, 0.001));
+  });
+
   testWidgets('Le rectangle ne sort pas de l\'image', (tester) async {
     final (_, roi) = await pumpOverlay(tester);
 
