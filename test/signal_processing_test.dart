@@ -50,6 +50,8 @@ void main() {
       }
       // Intégrale de la fréquence : (20 + 5) / 2 × 4 s = 50 traits.
       expect(detector.marks.length, inInclusiveRange(49, 51));
+      // Pas d'image perdue : rien à compenser, même si le volant ralentit.
+      expect(detector.addedMarks, 0);
     });
   });
 
@@ -107,6 +109,64 @@ void main() {
       expect(mark, lessThanOrEqualTo(detections[k]));
       expect(detections[k] - mark, lessThanOrEqualTo(5 * _frameNs));
     }
+  });
+
+  group('Traits manqués pendant un trou d\'images', () {
+    // Disque à 4 secteurs noirs et 4 blancs, volant à ~460 tr/min : un trait
+    // toutes les 34 ms, secteurs de 17 ms, plus courts qu'un trou de 21 ms.
+    const intervalS = 0.034;
+
+    double disc(double t, Random random) =>
+        ((t % intervalS) / intervalS < 0.5 ? 0.2 : 0.8) + (random.nextDouble() - 0.5) * 0.02;
+
+    /// 3 s filmées, 4 images perdues toutes les 37 (trous de 21 ms).
+    MarkDetector run({required bool compensate}) {
+      final detector = MarkDetector(compensateMissed: compensate);
+      final random = Random(6);
+      for (var i = 0; i < 240 * 3; i++) {
+        if (i % 37 >= 33) continue;
+        detector.add(i * _frameNs, disc(i / 240, random));
+      }
+      return detector;
+    }
+
+    test('sans compensation, des secteurs avalés par les trous manquent', () {
+      final detector = run(compensate: false);
+      final intervals = detector.recentIntervals(1000).skip(1);
+      expect(intervals.where((i) => i > 1.6 * intervalS * 1e9), isNotEmpty);
+    });
+
+    test('ajoute le trait manqué au milieu d\'un écart double', () {
+      final detector = run(compensate: true);
+      expect(detector.addedMarks, greaterThan(0));
+      // Il faut 3 écarts de référence avant de pouvoir repérer un écart double ;
+      // le tout premier trait tombe aussi pendant que le seuil se règle.
+      // (Un passage qui tombe dans un trou est daté moins finement : un écart
+      // peut s'allonger de quelques ms, le suivant raccourcit d'autant.)
+      final intervals = detector.recentIntervals(1000).skip(4).toList();
+      for (final interval in intervals) {
+        expect(interval / 1e6, inInclusiveRange(0.6 * intervalS * 1000, 1.6 * intervalS * 1000));
+      }
+      final mean = intervals.reduce((a, b) => a + b) / intervals.length;
+      expect(mean / 1e6, closeTo(intervalS * 1000, 0.5));
+    });
+
+    test('n\'ajoute rien si le trou est trop court pour cacher un secteur', () {
+      // Volant lent : un trait toutes les 200 ms, secteurs de 100 ms. Un
+      // secteur noir manque vraiment sur le disque (repeint en blanc) : l'écart
+      // double est réel, un trou de 21 ms n'a pas pu le cacher.
+      final detector = MarkDetector();
+      final random = Random(7);
+      for (var i = 0; i < 240 * 3; i++) {
+        if (i % 37 >= 33) continue;
+        final t = i / 240;
+        final sector = (t / 0.2).floor();
+        final dark = (t % 0.2) / 0.2 < 0.5 && sector != 8;
+        detector.add(i * _frameNs, (dark ? 0.2 : 0.8) + (random.nextDouble() - 0.5) * 0.02);
+      }
+      expect(detector.addedMarks, 0);
+      expect(detector.recentIntervals(1000).where((i) => i > 0.35e9), hasLength(1));
+    });
   });
 
   group('FrameStats', () {

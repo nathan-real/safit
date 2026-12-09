@@ -12,12 +12,21 @@ import 'dart:math';
 /// de la descente (front du trait) et on calcule où elle croise le seuil.
 /// C'est plus précis, même quand des images manquent pendant le passage.
 /// Le résultat reste toujours entre les deux images qui encadrent le seuil.
+///
+/// Un secteur peut passer entièrement pendant un trou d'images : un trait
+/// manque alors, et l'écart avec le précédent vaut deux fois l'écart habituel.
+/// Dans ce cas (et seulement s'il y a bien eu un trou assez long pour cacher
+/// un secteur), le trait manquant est ajouté au milieu (voir [addedMarks]).
 class MarkDetector {
   MarkDetector({
     this.window = const Duration(milliseconds: 1500),
     this.hysteresis = 0.05,
     this.minContrast = 0.10,
+    this.compensateMissed = true,
   });
+
+  /// Ajoute les traits manqués pendant un trou d'images (voir [addedMarks]).
+  final bool compensateMissed;
 
   final Duration window;
 
@@ -37,14 +46,34 @@ class MarkDetector {
   double? _low;
   double? _high;
 
-  /// Instant (ns) du début de chaque trait détecté.
+  /// Instant (ns) du début de chaque trait détecté, y compris les traits
+  /// ajoutés pour compenser ceux manqués pendant un trou d'images.
   final List<int> marks = [];
+
+  /// Nombre de traits ajoutés pour compenser des traits manqués.
+  int addedMarks = 0;
+
+  int? _lastTimestampNs;
+
+  /// Écart normal entre deux images (le plus petit vu).
+  int _frameNs = 0;
+
+  /// Plus long écart entre deux images depuis le dernier trait.
+  int _longestGapNs = 0;
 
   /// Seuil courant, ou null si le signal est trop plat.
   double? get threshold => _low == null ? null : (_low! + _high!) / 2;
 
   /// Ajoute une mesure ; renvoie vrai si un nouveau trait commence.
   bool add(int timestampNs, double luma) {
+    final previous = _lastTimestampNs;
+    if (previous != null) {
+      final dt = timestampNs - previous;
+      if (dt > 0 && (_frameNs == 0 || dt < _frameNs)) _frameNs = dt;
+      if (dt > _longestGapNs) _longestGapNs = dt;
+    }
+    _lastTimestampNs = timestampNs;
+
     _recent.add((timestampNs, luma));
     final cutoff = timestampNs - window.inMicroseconds * 1000;
     while (_recent.first.$1 < cutoff) {
@@ -68,11 +97,51 @@ class MarkDetector {
 
     if (!_inMark && luma < _low!) {
       _inMark = true;
-      marks.add(_crossingTime(threshold!, min + range * edgeTop) ?? timestampNs);
+      _addMark(_crossingTime(threshold!, min + range * edgeTop) ?? timestampNs);
       return true;
     }
     if (_inMark && luma > _high!) _inMark = false;
     return false;
+  }
+
+  void _addMark(int markNs) {
+    final missed = compensateMissed ? _missedBefore(markNs) : 0;
+    if (missed > 0) {
+      // Traits supposés régulièrement espacés : on les répartit sur l'écart.
+      final previous = marks.last;
+      for (var k = 1; k <= missed; k++) {
+        marks.add(previous + ((markNs - previous) * k / (missed + 1)).round());
+      }
+      addedMarks += missed;
+    }
+    marks.add(markNs);
+    _longestGapNs = 0;
+  }
+
+  /// Écarts récents pris comme référence pour repérer un écart double.
+  static const _referenceIntervals = 3;
+
+  /// Tolérance sur le rapport à la référence : 2 ± 0,3 = un trait manqué.
+  /// Les secteurs inégaux (±10 %) et l'accélération restent bien en dessous.
+  static const _ratioTolerance = 0.3;
+
+  /// Nombre de traits manqués juste avant [markNs] : 1 (ou 2) si l'écart vaut
+  /// 2 (ou 3) fois les écarts récents ET qu'un trou d'images a pu cacher un
+  /// secteur (noir ou blanc, soit la moitié d'un écart). Sans ce trou, un
+  /// écart double est réel : le volant ralentit fort juste avant de s'arrêter.
+  int _missedBefore(int markNs) {
+    if (marks.length <= _referenceIntervals || _frameNs == 0) return 0;
+    final recent = recentIntervals(_referenceIntervals)..sort();
+    final reference = recent[recent.length ~/ 2];
+    if (reference <= 0) return 0;
+    final ratio = (markNs - marks.last) / reference;
+    final n = ratio.round();
+    if (n < 2 || n > 3 || (ratio - n).abs() > _ratioTolerance) return 0;
+    final sawGap = _longestGapNs > _frameNs * 3 / 2;
+    // Un secteur vu sur moins de deux images de part et d'autre du trou
+    // peut encore échapper au détecteur.
+    final gapCanHideSector = _longestGapNs + 2 * _frameNs >= reference / 2;
+    return sawGap && gapCanHideSector ? n - 1 : 0;
   }
 
   /// Haut du front pris en compte pour l'ajustement (fraction de l'amplitude) :
@@ -149,6 +218,10 @@ class MarkDetector {
   void reset() {
     _recent.clear();
     marks.clear();
+    addedMarks = 0;
+    _lastTimestampNs = null;
+    _frameNs = 0;
+    _longestGapNs = 0;
     _inMark = false;
     _low = _high = null;
   }

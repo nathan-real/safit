@@ -203,7 +203,8 @@ class CameraLabController extends ChangeNotifier {
           'iso=${iso < 0 ? '?' : iso}')
       ..writeln('# video=${_recordingVideoPath ?? '-'}')
       ..writeln('# instant_trait_ns : instant du passage sous le seuil, interpolé entre deux images')
-      ..writeln('timestamp_ns,luminosite,trait,instant_trait_ns');
+      ..writeln('# traits_ajoutes : traits manqués pendant un trou d\'images, ajoutés juste avant ce trait')
+      ..writeln('timestamp_ns,luminosite,trait,instant_trait_ns,traits_ajoutes');
     recordedSamples = 0;
     notifyListeners();
   }
@@ -241,10 +242,13 @@ class CameraLabController extends ChangeNotifier {
       final t = batch.timestampsNs[i];
       final y = batch.luma[i];
       stats.add(t);
+      final addedBefore = detector.addedMarks;
       final mark = detector.add(t, y);
       chart.add((t, y));
       recording?.writeln(
-        mark ? '$t,${y.toStringAsFixed(4)},1,${detector.marks.last}' : '$t,${y.toStringAsFixed(4)},0,',
+        mark
+            ? '$t,${y.toStringAsFixed(4)},1,${detector.marks.last},${detector.addedMarks - addedBefore}'
+            : '$t,${y.toStringAsFixed(4)},0,,',
       );
       _lastAnalyzedNs = t;
     }

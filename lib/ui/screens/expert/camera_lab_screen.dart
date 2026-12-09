@@ -290,6 +290,11 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
         ('Images perdues', '${stats.droppedFrames}', stats.droppedFrames == 0 ? null : AppColors.warning),
         ('Plus grand trou', '${stats.maxGapMs.toStringAsFixed(1)} ms', null),
         ('Traits détectés', '${_lab.detector.marks.length}', null),
+        (
+          'Traits ajoutés (manqués)',
+          '${_lab.detector.addedMarks}',
+          _lab.detector.addedMarks == 0 ? null : AppColors.warning,
+        ),
         ('Volant', _fmt(_lab.wheelRpm, 0, 'tr/min'), null),
         ('Intervalle entre traits', _fmt(_lab.meanIntervalMs, 1, 'ms'), null),
         ('Variation (écart-type)', _fmt(_lab.intervalSpreadMs, 1, 'ms'), null),
