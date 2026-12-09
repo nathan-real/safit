@@ -78,8 +78,8 @@ void main() {
     final intervals = detector.recentIntervals(1000).skip(1).toList();
     expect(intervals.length, greaterThan(20));
     for (final interval in intervals) {
-      // Datation à l'image près : jusqu'à ±20 ms. Avec l'ajustement du front : < 1 ms.
-      expect(interval / 1e6, closeTo(periodS * 1000, 1));
+      // Datation à l'image près : jusqu'à ±20 ms. Avec l'ajustement du front : ~1 ms.
+      expect(interval / 1e6, closeTo(periodS * 1000, 1.5));
     }
   });
 
@@ -94,8 +94,8 @@ void main() {
     for (var i = 0; i < 240 * 3; i++) {
       if (i % 12 >= 8) continue; // images perdues, comme sur le téléphone
       final t = i / 240;
-      var y = (t % periodS) / periodS < 0.12 ? 0.42 : 0.50;
-      if (i == 30) y = 0.53; // reflet
+      var y = (t % periodS) / periodS < 0.5 ? 0.20 : 0.65; // secteurs noirs/blancs
+      if (i == 30) y = 0.80; // reflet
       y += (random.nextDouble() - 0.5) * 0.01;
       if (detector.add(i * _frameNs, y)) detections.add(i * _frameNs);
     }

@@ -171,28 +171,6 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
         style: textTheme.bodySmall,
         textAlign: TextAlign.center,
       ),
-      const SectionHeader(title: 'Mesures'),
-      _StatsGrid(items: [
-        ('Images capteur /s', _lab.sensorFps.toStringAsFixed(0), null),
-        ('Images vidéo /s', _lab.videoFps.toStringAsFixed(0), okIf(_lab.videoFps >= target * 0.9)),
-        ('Images analysées /s', stats.fps.toStringAsFixed(0), okIf(stats.fps >= target * 0.9)),
-        (
-          'Retard de l\'analyse',
-          '${_lab.analysisLagMs.toStringAsFixed(0)} ms',
-          okIf(_lab.analysisLagMs < 500),
-        ),
-        ('Images perdues', '${stats.droppedFrames}', stats.droppedFrames == 0 ? null : AppColors.warning),
-        ('Plus grand trou', '${stats.maxGapMs.toStringAsFixed(1)} ms', null),
-        ('Traits détectés', '${_lab.detector.marks.length}', null),
-        ('Volant', _fmt(_lab.wheelRpm, 0, 'tr/min'), null),
-        ('Intervalle entre traits', _fmt(_lab.meanIntervalMs, 1, 'ms'), null),
-        ('Variation (écart-type)', _fmt(_lab.intervalSpreadMs, 1, 'ms'), null),
-      ]),
-      Text(
-        'Moyennes sur les ${CameraLabController.intervalWindow} derniers intervalles. '
-        'À vitesse constante, une petite variation = une mesure précise.',
-        style: textTheme.bodySmall,
-      ),
       const SectionHeader(title: 'Luminosité (2 dernières secondes)'),
       SafitCard(
         child: LumaChart(
@@ -256,6 +234,28 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
             ),
           ],
         ),
+      ),
+      const SectionHeader(title: 'Mesures'),
+      _StatsGrid(items: [
+        ('Images capteur /s', _lab.sensorFps.toStringAsFixed(0), null),
+        ('Images vidéo /s', _lab.videoFps.toStringAsFixed(0), okIf(_lab.videoFps >= target * 0.9)),
+        ('Images analysées /s', stats.fps.toStringAsFixed(0), okIf(stats.fps >= target * 0.9)),
+        (
+          'Retard de l\'analyse',
+          '${_lab.analysisLagMs.toStringAsFixed(0)} ms',
+          okIf(_lab.analysisLagMs < 500),
+        ),
+        ('Images perdues', '${stats.droppedFrames}', stats.droppedFrames == 0 ? null : AppColors.warning),
+        ('Plus grand trou', '${stats.maxGapMs.toStringAsFixed(1)} ms', null),
+        ('Traits détectés', '${_lab.detector.marks.length}', null),
+        ('Volant', _fmt(_lab.wheelRpm, 0, 'tr/min'), null),
+        ('Intervalle entre traits', _fmt(_lab.meanIntervalMs, 1, 'ms'), null),
+        ('Variation (écart-type)', _fmt(_lab.intervalSpreadMs, 1, 'ms'), null),
+      ]),
+      Text(
+        'Moyennes sur les ${CameraLabController.intervalWindow} derniers intervalles. '
+        'À vitesse constante, une petite variation = une mesure précise.',
+        style: textTheme.bodySmall,
       ),
       const SizedBox(height: AppSpacing.lg),
       SafitButton(

@@ -15,16 +15,21 @@ import 'dart:math';
 class MarkDetector {
   MarkDetector({
     this.window = const Duration(milliseconds: 1500),
-    this.hysteresis = 0.15,
-    this.minContrast = 0.04,
+    this.hysteresis = 0.05,
+    this.minContrast = 0.10,
   });
 
   final Duration window;
 
-  /// Écart autour du seuil, en fraction de l'amplitude (0.15 = ±15 %).
+  /// Écart autour du seuil, en fraction de l'amplitude (0.05 = ±5 %).
+  /// Petit, pour réarmer le détecteur même quand un secteur blanc tombe en
+  /// partie dans un trou d'images ; le bruit (~2 % du contraste des secteurs
+  /// noirs et blancs) reste bien en dessous.
   final double hysteresis;
 
   /// Amplitude minimale (sur 0..1) pour considérer qu'il y a des traits.
+  /// Au-dessus des petites variations de luminosité que fait la caméra
+  /// toute seule (~0,03, volant arrêté), loin sous le contraste du disque (~0,5).
   final double minContrast;
 
   final _recent = ListQueue<(int, double)>();
