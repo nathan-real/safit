@@ -11,6 +11,7 @@ import 'dart:math';
 /// prend pas l'heure d'une image : on ajuste une droite sur toutes les images
 /// de la descente (front du trait) et on calcule où elle croise le seuil.
 /// C'est plus précis, même quand des images manquent pendant le passage.
+/// Le résultat reste toujours entre les deux images qui encadrent le seuil.
 class MarkDetector {
   MarkDetector({
     this.window = const Duration(milliseconds: 1500),
@@ -62,8 +63,7 @@ class MarkDetector {
 
     if (!_inMark && luma < _low!) {
       _inMark = true;
-      final top = min + range * edgeTop;
-      marks.add(_edgeCrossing(threshold!, top) ?? _bracketCrossing(threshold!) ?? timestampNs);
+      marks.add(_crossingTime(threshold!, min + range * edgeTop) ?? timestampNs);
       return true;
     }
     if (_inMark && luma > _high!) _inMark = false;
@@ -74,17 +74,41 @@ class MarkDetector {
   /// on ignore le tout début de la descente, encore mêlé au plateau clair.
   static const edgeTop = 0.85;
 
-  /// Ajuste une droite (moindres carrés) sur les mesures du front descendant,
-  /// de la dernière mesure jusqu'au haut du front, et renvoie l'instant où elle
-  /// croise [level]. Null s'il y a trop peu de points.
-  int? _edgeCrossing(double level, double top) {
+  /// Durée maximale du front prise en compte pour l'ajustement : au-delà, ce
+  /// n'est plus la descente du trait mais le plateau ou un trait précédent.
+  static const maxEdgeNs = 60000000;
+
+  /// Instant où le signal passe sous [level], ou null si on ne trouve pas le passage.
+  ///
+  /// Le passage est forcément entre les deux mesures qui encadrent [level] ; la
+  /// droite ajustée sur le front ne sert qu'à l'affiner à l'intérieur de cet
+  /// intervalle. Si elle en sort (front irrégulier, reflet dans la fenêtre…),
+  /// on garde l'interpolation entre ces deux mesures.
+  int? _crossingTime(double level, double top) {
     final samples = _recent.toList(growable: false);
+    var i = samples.length - 1;
+    while (i > 0 && !(samples[i - 1].$2 >= level && samples[i].$2 < level)) {
+      i--;
+    }
+    if (i == 0) return null;
+    final (t0, y0) = samples[i - 1];
+    final (t1, y1) = samples[i];
+    final fitted = _edgeCrossing(samples, level, top, t1 - maxEdgeNs);
+    if (fitted != null && fitted >= t0 && fitted <= t1) return fitted;
+    return t0 + ((y0 - level) / (y0 - y1) * (t1 - t0)).round();
+  }
+
+  /// Ajuste une droite (moindres carrés) sur les mesures du front descendant,
+  /// de la dernière mesure jusqu'au haut du front (sans remonter avant
+  /// [notBeforeNs]), et renvoie l'instant où elle croise [level].
+  /// Null s'il y a trop peu de points ou si la droite ne descend pas.
+  int? _edgeCrossing(List<(int, double)> samples, double level, double top, int notBeforeNs) {
     final origin = samples.last.$1;
     var n = 0;
     var sumT = 0.0, sumY = 0.0, sumTT = 0.0, sumTY = 0.0;
     for (var i = samples.length - 1; i >= 0; i--) {
       final (t, y) = samples[i];
-      if (y > top) break;
+      if (y > top || t < notBeforeNs) break;
       // Temps relatif en ms : évite de perdre en précision sur de grands nombres.
       final x = (t - origin) / 1e6;
       n++;
@@ -100,20 +124,6 @@ class MarkDetector {
     if (slope >= 0) return null;
     final intercept = (sumY - slope * sumT) / n;
     return origin + ((level - intercept) / slope * 1e6).round();
-  }
-
-  /// Solution de secours : interpolation entre les deux mesures qui encadrent
-  /// le dernier passage sous [level].
-  int? _bracketCrossing(double level) {
-    final samples = _recent.toList(growable: false);
-    for (var i = samples.length - 1; i > 0; i--) {
-      final (t0, y0) = samples[i - 1];
-      final (t1, y1) = samples[i];
-      if (y0 >= level && y1 < level) {
-        return t0 + ((y0 - level) / (y0 - y1) * (t1 - t0)).round();
-      }
-    }
-    return null;
   }
 
   /// Nombre de traits vus pendant la seconde précédant [nowNs].

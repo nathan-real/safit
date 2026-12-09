@@ -83,6 +83,32 @@ void main() {
     }
   });
 
+  test('date chaque trait entre les deux images qui encadrent le seuil', () {
+    // Cas du test vidéo du 09/12 : un reflet très clair dans la fenêtre place le
+    // haut du front au-dessus de tout le signal récent. L'ancienne droite était
+    // alors ajustée sur toute la fenêtre et datait des traits à des secondes près.
+    const periodS = 0.10;
+    final detector = MarkDetector();
+    final random = Random(5);
+    final detections = <int>[];
+    for (var i = 0; i < 240 * 3; i++) {
+      if (i % 12 >= 8) continue; // images perdues, comme sur le téléphone
+      final t = i / 240;
+      var y = (t % periodS) / periodS < 0.12 ? 0.42 : 0.50;
+      if (i == 30) y = 0.53; // reflet
+      y += (random.nextDouble() - 0.5) * 0.01;
+      if (detector.add(i * _frameNs, y)) detections.add(i * _frameNs);
+    }
+
+    expect(detector.marks.length, greaterThan(20));
+    for (var k = 0; k < detector.marks.length; k++) {
+      final mark = detector.marks[k];
+      // Jamais après l'image qui l'a déclenché, au plus un trou (5 images) avant.
+      expect(mark, lessThanOrEqualTo(detections[k]));
+      expect(detections[k] - mark, lessThanOrEqualTo(5 * _frameNs));
+    }
+  });
+
   group('FrameStats', () {
     test('mesure la fréquence et compte les images perdues', () {
       final stats = FrameStats(nominalFps: 240);
