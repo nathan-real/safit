@@ -54,3 +54,7 @@ app.*.map.json
 
 # Test data and calibration exports
 *.csv
+!test_video/*.csv
+
+# Test videos (shared via Drive)
+*.mp4
