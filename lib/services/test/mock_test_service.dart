@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
 import '../../domain/protocol_timeline.dart';
 import '../../domain/signal_processing/linear_fit.dart';
+import '../../models/camera_monitor.dart';
 import '../../models/test_protocol.dart';
 import '../../models/test_session.dart';
 import 'test_data_service.dart';
@@ -40,6 +42,15 @@ class MockTestService implements TestDataService {
 
   @override
   bool get isSimulation => true;
+
+  static final _noCamera = ValueNotifier<CameraMonitor?>(null);
+
+  /// Pas de caméra en simulation.
+  @override
+  ValueListenable<CameraMonitor?> get camera => _noCamera;
+
+  @override
+  void setRoi(Rect roi) {}
 
   @override
   Future<void> arm(TestProtocol protocol, {int bout = 0}) async {

@@ -61,6 +61,10 @@ class MarkDetector {
   /// Plus long écart entre deux images depuis le dernier trait.
   int _longestGapNs = 0;
 
+  /// Écart entre le plus clair et le plus sombre de la dernière [window]
+  /// (0..1) : contraste des traits tel que la caméra le voit.
+  double contrast = 0;
+
   /// Seuil courant, ou null si le signal est trop plat.
   double? get threshold => _low == null ? null : (_low! + _high!) / 2;
 
@@ -87,6 +91,7 @@ class MarkDetector {
       if (y > max) max = y;
     }
     final range = max - min;
+    contrast = range;
     if (range < minContrast) {
       _low = _high = null;
       _inMark = false;
@@ -219,6 +224,7 @@ class MarkDetector {
     _recent.clear();
     marks.clear();
     addedMarks = 0;
+    contrast = 0;
     _lastTimestampNs = null;
     _frameNs = 0;
     _longestGapNs = 0;

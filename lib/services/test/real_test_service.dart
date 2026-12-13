@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/protocol_timeline.dart';
+import '../../domain/signal_processing/frame_stats.dart';
 import '../../domain/signal_processing/linear_fit.dart';
 import '../../domain/signal_processing/mark_detector.dart';
+import '../../models/camera_monitor.dart';
 import '../../models/ergocycle_parameters.dart';
 import '../../models/test_protocol.dart';
 import '../../models/test_session.dart';
@@ -50,10 +52,29 @@ class RealTestService implements TestDataService {
   /// Temps laissé à la caméra pour régler exposition et netteté avant de les bloquer.
   static const settleNs = 1000000000;
 
+  /// Fréquence de mise à jour de l'état de la caméra affiché à l'écran.
+  static const _monitorEveryNs = 250000000;
+
+  /// Après un déplacement de la zone, le signal est ignoré pendant ce temps :
+  /// le rectangle qui glisse sur les secteurs ferait croire à des traits.
+  static const _roiSettleNs = 500000000;
+
+  /// En dessous de ce contraste, les traits sont jugés peu nets
+  /// (disque à secteurs bien éclairé : 0,6 à 0,7).
+  static const weakContrast = 0.25;
+
+  /// Sans trait pendant ce temps en plein effort, le signal est perdu.
+  static const _lostAfterNs = 600000000;
+
   /// Sans aucune image reçue pendant ce temps, la caméra s'est arrêtée.
   static const _cameraSilence = Duration(seconds: 3);
 
   final _session = ValueNotifier<TestSession?>(null);
+  final _monitor = ValueNotifier<CameraMonitor?>(null);
+  FrameStats _stats = FrameStats(nominalFps: 240);
+  int _nextMonitorNs = 0;
+  bool _roiChanged = false;
+  int _ignoreUntilNs = 0;
   MarkDetector? _detector;
   StreamSubscription<SampleBatch>? _subscription;
   Timer? _watchdog;
@@ -78,6 +99,29 @@ class RealTestService implements TestDataService {
   bool get isSimulation => false;
 
   @override
+  ValueListenable<CameraMonitor?> get camera => _monitor;
+
+  @override
+  void setRoi(Rect roi) {
+    final monitor = _monitor.value;
+    if (_session.value?.phase != TestPhase.armed || monitor == null) return;
+    _roiChanged = true;
+    _monitor.value = monitor.copyWith(roi: roi);
+    unawaited(_sendRoi(roi));
+  }
+
+  Future<void> _sendRoi(Rect roi) async {
+    try {
+      await _camera.setRoi(roi);
+      await _camera.saveRoi(roi);
+    } on PlatformException {
+      // Caméra arrêtée entre-temps.
+    } on MissingPluginException {
+      // Pas de caméra native (tests).
+    }
+  }
+
+  @override
   Future<void> arm(TestProtocol protocol, {int bout = 0}) async {
     await _shutdown();
     final generation = ++_generation;
@@ -86,6 +130,10 @@ class RealTestService implements TestDataService {
     _nextPublishNs = 0;
     _firstFrameNs = null;
     _settingsLocked = false;
+    _nextMonitorNs = 0;
+    _roiChanged = false;
+    _ignoreUntilNs = 0;
+    _stats = FrameStats(nominalFps: 240);
     _curve.clear();
     final first = protocolProgress(protocol, Duration.zero);
     _session.value = TestSession(
@@ -110,7 +158,16 @@ class RealTestService implements TestDataService {
         ..start();
       _watchdog = Timer.periodic(const Duration(milliseconds: 500), (_) => _checkCamera());
       _cameraOn = true;
-      await _camera.start(roi);
+      final camera = await _camera.start(roi);
+      if (generation != _generation || !_cameraOn) return;
+      _stats = FrameStats(nominalFps: camera.fps.toDouble());
+      _monitor.value = CameraMonitor(
+        textureId: camera.textureId,
+        previewWidth: camera.previewWidth,
+        previewHeight: camera.previewHeight,
+        roi: roi,
+        torchOn: camera.torchOn,
+      );
     } on PlatformException {
       if (generation == _generation) await abort();
     } on MissingPluginException {
@@ -155,11 +212,23 @@ class RealTestService implements TestDataService {
       ..reset()
       ..start();
 
+    if (_roiChanged && batch.timestampsNs.isNotEmpty) {
+      // Zone déplacée (avant le départ) : on repart de zéro.
+      _roiChanged = false;
+      _ignoreUntilNs = batch.timestampsNs.first + _roiSettleNs;
+      detector.reset();
+    }
     for (var i = 0; i < batch.timestampsNs.length; i++) {
       final t = batch.timestampsNs[i];
       _lastFrameNs = t;
       _firstFrameNs ??= t;
+      _stats.add(t);
+      if (t < _ignoreUntilNs) continue;
       if (detector.add(t, batch.luma[i])) _onMark(detector);
+    }
+    if (_lastFrameNs >= _nextMonitorNs) {
+      _nextMonitorNs = _lastFrameNs + _monitorEveryNs;
+      _updateMonitor(batch, detector);
     }
     if (!_settingsLocked && _lastFrameNs - _firstFrameNs! >= settleNs) {
       _settingsLocked = true;
@@ -192,6 +261,31 @@ class RealTestService implements TestDataService {
       final point = _turnSpeed(detector, _decelerationStartNs ?? markNs);
       if (point != null) _curve.add(point);
     }
+  }
+
+  /// État de la caméra pour l'écran : qualité du signal, cadence des images…
+  void _updateMonitor(SampleBatch batch, MarkDetector detector) {
+    final monitor = _monitor.value;
+    if (monitor == null) return;
+    final total = _stats.frames + _stats.droppedFrames;
+    _monitor.value = monitor.copyWith(
+      signal: _signalQuality(detector),
+      contrast: detector.contrast,
+      fps: _stats.fps,
+      lostFramesPercent: total == 0 ? 0 : 100 * _stats.droppedFrames / total,
+      exposureMs: batch.exposureTimeNs > 0 ? batch.exposureTimeNs / 1e6 : null,
+      iso: batch.iso > 0 ? batch.iso : null,
+    );
+  }
+
+  SignalQuality _signalQuality(MarkDetector detector) {
+    final phase = _session.value?.phase;
+    if (detector.marks.isEmpty) return SignalQuality.waiting;
+    final sinceLastMark = _lastFrameNs - detector.marks.last;
+    if (phase == TestPhase.running && sinceLastMark > _lostAfterNs) return SignalQuality.lost;
+    // Avant le départ, des traits anciens ne disent rien de la zone actuelle.
+    if (phase == TestPhase.armed && sinceLastMark > 2 * _lostAfterNs) return SignalQuality.waiting;
+    return detector.contrast < weakContrast ? SignalQuality.weak : SignalQuality.good;
   }
 
   /// Bloque l'exposition et la mise au point à leur réglage du moment.
@@ -307,6 +401,7 @@ class RealTestService implements TestDataService {
   }
 
   Future<void> _shutdown() async {
+    _monitor.value = null;
     _watchdog?.cancel();
     _watchdog = null;
     final subscription = _subscription;
@@ -329,6 +424,7 @@ class RealTestService implements TestDataService {
     _generation++;
     _shutdown();
     _session.dispose();
+    _monitor.dispose();
   }
 }
 

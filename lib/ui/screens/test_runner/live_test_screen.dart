@@ -10,6 +10,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../domain/results/test_summary.dart';
+import '../../../models/camera_monitor.dart';
 import '../../../models/ergocycle_parameters.dart';
 import '../../../models/test_protocol.dart';
 import '../../../models/test_recording.dart';
@@ -24,6 +25,7 @@ import '../../widgets/safit_header.dart';
 import '../../widgets/safit_page.dart';
 import '../results/test_result_screen.dart';
 import 'deceleration_view.dart';
+import 'test_camera_card.dart';
 
 /// Écran du test en direct : attente des premiers coups de pédale, puis
 /// cadence, fréquence cardiaque et chrono, avec un affichage propre à chaque
@@ -36,9 +38,9 @@ class LiveTestScreen extends StatefulWidget {
   /// Remplace l'écran courant (le parcours de préparation) : le retour mène
   /// ensuite directement au choix du test.
   static Future<void> replace(BuildContext context, TestProtocol protocol) {
-    return Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => LiveTestScreen(protocol: protocol)),
-    );
+    return Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute<void>(builder: (_) => LiveTestScreen(protocol: protocol)));
   }
 
   @override
@@ -106,8 +108,11 @@ class _LiveTestScreenState extends State<LiveTestScreen> {
   void _signalChanges() {
     final s = _test.session.value;
     if (s == null) return;
-    final newStage = s.phase == TestPhase.running && s.stageIndex != null &&
-        _lastStage != null && s.stageIndex != _lastStage;
+    final newStage =
+        s.phase == TestPhase.running &&
+        s.stageIndex != null &&
+        _lastStage != null &&
+        s.stageIndex != _lastStage;
     final stopSignal = s.phase == TestPhase.deceleration && _lastPhase == TestPhase.running;
     if (newStage || stopSignal) {
       SystemSound.play(SystemSoundType.alert);
@@ -232,71 +237,87 @@ class _LiveTestScreenState extends State<LiveTestScreen> {
       child: Scaffold(
         body: ValueListenableBuilder(
           valueListenable: _test.session,
-          builder: (context, session, _) {
-            final phase = session?.phase ?? TestPhase.armed;
-            final header = SafitHeader(
-              title: _title(),
-              showSettings: false,
-              actions: [if (_test.isSimulation) const _SimulationBadge()],
-            );
-            if (_resting) {
-              return SafitPage(
-                header: header,
-                bottom: SafitButton(
-                  label: 'Commencer l\'essai ${_completedBouts.length + 1}',
-                  icon: Icons.play_arrow_rounded,
-                  onPressed: _startNextBout,
-                ),
-                children: [
-                  _RestView(
-                    bout: _completedBouts.last,
-                    boutNumber: _completedBouts.length,
-                    rest: DateTime.now().difference(_restStart!),
-                    ergocycle: _ergocycle.value,
-                  ),
-                ],
-              );
-            }
-            return SafitPage(
-              header: header,
-              bottom: switch (phase) {
-                TestPhase.armed => SafitButton(
-                    label: 'Annuler',
-                    variant: SafitButtonVariant.secondary,
-                    onPressed: _confirmStop,
-                  ),
-                TestPhase.running => SafitButton(
-                    label: 'Arrêter',
-                    icon: Icons.stop_rounded,
-                    variant: SafitButtonVariant.danger,
-                    onPressed: _confirmStop,
-                  ),
-                TestPhase.deceleration => null,
-                TestPhase.finished => SafitButton(
-                    label: 'Voir les résultats',
-                    icon: Icons.insights_outlined,
-                    onPressed: _result == null
-                        ? null
-                        : () => TestResultScreen.replace(context, _result!),
-                  ),
-                TestPhase.aborted => SafitButton(
-                    label: 'Terminer',
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-              },
-              children: [
-                switch (phase) {
-                  TestPhase.armed => const _ArmedView(),
-                  TestPhase.running => _RunningView(session!),
-                  TestPhase.deceleration => DecelerationView(session!),
-                  TestPhase.finished => DecelerationResult(session!),
-                  TestPhase.aborted => const _AbortedView(),
-                },
-              ],
-            );
-          },
+          builder: (context, session, _) => ValueListenableBuilder(
+            valueListenable: _test.camera,
+            builder: (context, monitor, _) => _buildPage(context, session, monitor),
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPage(BuildContext context, TestSession? session, CameraMonitor? monitor) {
+    final phase = session?.phase ?? TestPhase.armed;
+    final header = SafitHeader(
+      title: _title(),
+      showSettings: false,
+      actions: [if (_test.isSimulation) const _SimulationBadge()],
+    );
+    if (_resting) {
+      return SafitPage(
+        header: header,
+        bottom: SafitButton(
+          label: 'Commencer l\'essai ${_completedBouts.length + 1}',
+          icon: Icons.play_arrow_rounded,
+          onPressed: _startNextBout,
+        ),
+        children: [
+          _RestView(
+            bout: _completedBouts.last,
+            boutNumber: _completedBouts.length,
+            rest: DateTime.now().difference(_restStart!),
+            ergocycle: _ergocycle.value,
+          ),
+        ],
+      );
+    }
+    return SafitPage(
+      header: header,
+      bottom: switch (phase) {
+        TestPhase.armed => SafitButton(
+          label: 'Annuler',
+          variant: SafitButtonVariant.secondary,
+          onPressed: _confirmStop,
+        ),
+        TestPhase.running => SafitButton(
+          label: 'Arrêter',
+          icon: Icons.stop_rounded,
+          variant: SafitButtonVariant.danger,
+          onPressed: _confirmStop,
+        ),
+        TestPhase.deceleration => null,
+        TestPhase.finished => SafitButton(
+          label: 'Voir les résultats',
+          icon: Icons.insights_outlined,
+          onPressed: _result == null ? null : () => TestResultScreen.replace(context, _result!),
+        ),
+        TestPhase.aborted => SafitButton(
+          label: 'Terminer',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      },
+      children: [
+        switch (phase) {
+          TestPhase.armed => _ArmedView(compact: monitor != null),
+          TestPhase.running => _RunningView(session!, signal: monitor?.signal),
+          TestPhase.deceleration => DecelerationView(session!),
+          TestPhase.finished => DecelerationResult(session!),
+          TestPhase.aborted => const _AbortedView(),
+        },
+        // Sous les infos du sportif : ce que voit la caméra. La zone ne
+        // se déplace qu'avant le départ.
+        if (monitor != null &&
+            (phase == TestPhase.armed ||
+                phase == TestPhase.running ||
+                phase == TestPhase.deceleration)) ...[
+          const SizedBox(height: AppSpacing.xl),
+          TestCameraCard(
+            monitor: monitor,
+            editable: phase == TestPhase.armed,
+            onRoiChanged: phase == TestPhase.armed ? _test.setRoi : null,
+          ),
+        ],
+      ],
     );
   }
 }
@@ -319,17 +340,16 @@ class _RestView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final summary = summarizeTest(
-      bout,
-      ergocycle,
-      id: '',
-      date: DateTime.now(),
-    );
+    final summary = summarizeTest(bout, ergocycle, id: '', date: DateTime.now());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpacing.lg),
-        Text('Essai $boutNumber terminé', style: textTheme.headlineMedium, textAlign: TextAlign.center),
+        Text(
+          'Essai $boutNumber terminé',
+          style: textTheme.headlineMedium,
+          textAlign: TextAlign.center,
+        ),
         const SizedBox(height: AppSpacing.sm),
         Text(
           'Repos : ${formatDuration(rest)}',
@@ -385,16 +405,19 @@ class _RestView extends StatelessWidget {
 
 /// Avant le départ : la mesure se lancera seule aux premiers traits détectés.
 class _ArmedView extends StatelessWidget {
-  const _ArmedView();
+  const _ArmedView({this.compact = false});
+
+  /// Moins d'espace en haut quand l'aperçu caméra est affiché dessous.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.xxl * 2),
+      padding: EdgeInsets.only(top: compact ? AppSpacing.xl : AppSpacing.xxl * 2),
       child: Column(
         children: [
-          const Icon(Icons.pedal_bike, size: 96, color: AppColors.accent),
+          Icon(Icons.pedal_bike, size: compact ? 72 : 96, color: AppColors.accent),
           const SizedBox(height: AppSpacing.xl),
           Text('Commencez à pédaler', style: textTheme.headlineMedium, textAlign: TextAlign.center),
           const SizedBox(height: AppSpacing.md),
@@ -404,11 +427,7 @@ class _ArmedView extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.xl),
-          const SizedBox(
-            width: 32,
-            height: 32,
-            child: CircularProgressIndicator(strokeWidth: 3),
-          ),
+          const SizedBox(width: 32, height: 32, child: CircularProgressIndicator(strokeWidth: 3)),
         ],
       ),
     );
@@ -416,9 +435,12 @@ class _ArmedView extends StatelessWidget {
 }
 
 class _RunningView extends StatelessWidget {
-  const _RunningView(this.session);
+  const _RunningView(this.session, {this.signal});
 
   final TestSession session;
+
+  /// Signal de la caméra (null en simulation) : alerte s'il est faible ou perdu.
+  final SignalQuality? signal;
 
   /// Écart toléré autour de la cadence cible (rpm).
   static const cadenceTolerance = 3.0;
@@ -429,7 +451,8 @@ class _RunningView extends StatelessWidget {
     final protocol = session.protocol;
     final target = session.targetCadenceRpm;
     final cadence = session.cadenceRpm;
-    final offTarget = target != null && cadence != null && (cadence - target).abs() > cadenceTolerance;
+    final offTarget =
+        target != null && cadence != null && (cadence - target).abs() > cadenceTolerance;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -443,6 +466,10 @@ class _RunningView extends StatelessWidget {
             ),
           ),
         ),
+        if (signal == SignalQuality.weak || signal == SignalQuality.lost) ...[
+          const SizedBox(height: AppSpacing.sm),
+          _SignalAlert(signal!),
+        ],
         const SizedBox(height: AppSpacing.sm),
         if (protocol == TestProtocol.forceVelocity)
           const _Banner('Sprintez !', color: AppColors.accent),
@@ -458,7 +485,9 @@ class _RunningView extends StatelessWidget {
         ),
         if (target != null) ...[
           const SizedBox(height: AppSpacing.md),
-          Center(child: _CadenceAdvice(cadence: cadence, target: target)),
+          Center(
+            child: _CadenceAdvice(cadence: cadence, target: target),
+          ),
         ],
         const SizedBox(height: AppSpacing.xl),
         Row(
@@ -522,8 +551,14 @@ class _CadenceAdvice extends StatelessWidget {
     final c = cadence;
     final (text, color) = switch (c) {
       null => ('En attente', AppColors.textSecondary),
-      _ when c > target + _RunningView.cadenceTolerance => ('Trop vite : ralentissez', AppColors.warning),
-      _ when c < target - _RunningView.cadenceTolerance => ('Trop lent : accélérez', AppColors.warning),
+      _ when c > target + _RunningView.cadenceTolerance => (
+        'Trop vite : ralentissez',
+        AppColors.warning,
+      ),
+      _ when c < target - _RunningView.cadenceTolerance => (
+        'Trop lent : accélérez',
+        AppColors.warning,
+      ),
       _ => ('Bonne cadence', AppColors.accent),
     };
     return Container(
@@ -532,10 +567,7 @@ class _CadenceAdvice extends StatelessWidget {
         color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(color: color),
-      ),
+      child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: color)),
     );
   }
 }
@@ -676,6 +708,40 @@ class _Metric extends StatelessWidget {
             ),
           ),
           if (unit.isNotEmpty) Text(unit, style: textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bandeau en haut de l'écran quand la caméra voit mal les traits : les
+/// mesures affichées risquent d'être fausses.
+class _SignalAlert extends StatelessWidget {
+  const _SignalAlert(this.signal);
+
+  final SignalQuality signal;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = signal == SignalQuality.lost ? AppColors.danger : AppColors.warning;
+    return Container(
+      key: const Key('signalAlert'),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, color: color, size: 20),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              signalAdvice(signal),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color),
+            ),
+          ),
         ],
       ),
     );

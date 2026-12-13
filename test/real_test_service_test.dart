@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:safit/models/camera_monitor.dart';
 import 'package:safit/models/ergocycle_parameters.dart';
 import 'package:safit/models/test_protocol.dart';
 import 'package:safit/models/test_session.dart';
@@ -22,6 +23,8 @@ class _FakeChannel implements HighSpeedCameraChannel {
   bool stopped = false;
   bool exposureLocked = false;
   bool focusLocked = false;
+  Rect? sentRoi;
+  Rect? savedRoi;
   final _samples = StreamController<SampleBatch>.broadcast(sync: true);
 
   @override
@@ -56,13 +59,23 @@ class _FakeChannel implements HighSpeedCameraChannel {
   @override
   Future<void> setFocusLocked(bool locked) async => focusLocked = locked;
 
-  void send(List<int> t, List<double> y) => _samples.add(SampleBatch.fromMap({
-        't': Int64List.fromList(t),
-        'y': Float32List.fromList(y),
-        'sensorFrames': -1,
-        'encodedFrames': -1,
-        'lastEncodedNs': -1,
-      }));
+  @override
+  Future<void> setRoi(Rect roi) async => sentRoi = roi;
+
+  @override
+  Future<void> saveRoi(Rect roi) async => savedRoi = roi;
+
+  void send(List<int> t, List<double> y) => _samples.add(
+    SampleBatch.fromMap({
+      't': Int64List.fromList(t),
+      'y': Float32List.fromList(y),
+      'sensorFrames': -1,
+      'encodedFrames': -1,
+      'lastEncodedNs': -1,
+      'exposureTimeNs': 2000000,
+      'iso': 400,
+    }),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -121,10 +134,9 @@ void main() {
     const batch = 12;
     for (var start = 0; start < luma.length; start += batch) {
       final end = min(start + batch, luma.length);
-      channel.send(
-        [for (var i = start; i < end; i++) (offsetFrames + i) * _frameNs],
-        luma.sublist(start, end),
-      );
+      channel.send([
+        for (var i = start; i < end; i++) (offsetFrames + i) * _frameNs,
+      ], luma.sublist(start, end));
     }
     await pumpEventQueue();
   }
@@ -157,7 +169,12 @@ void main() {
     );
 
     final s = service.session.value!;
-    expect(phases, [TestPhase.armed, TestPhase.running, TestPhase.deceleration, TestPhase.finished]);
+    expect(phases, [
+      TestPhase.armed,
+      TestPhase.running,
+      TestPhase.deceleration,
+      TestPhase.finished,
+    ]);
     expect(s.samples, isNotEmpty);
     final steady = s.samples.where((x) => x.elapsed > const Duration(seconds: 1)).toList();
     for (final x in steady) {
@@ -196,5 +213,79 @@ void main() {
     await service.stop();
     expect(service.session.value!.phase, TestPhase.aborted);
     expect(channel.stopped, isTrue);
+  });
+
+  test('État caméra : aperçu, signal, images/s et réglages', () async {
+    expect(service.camera.value, isNull);
+    await service.arm(TestProtocol.frictionCalibration);
+    final m0 = service.camera.value!;
+    expect(m0.textureId, 1);
+    expect(m0.roi, channel.roi);
+    expect(m0.signal, SignalQuality.waiting);
+
+    // Volant immobile : en attente.
+    await play(List.filled(_fps, 0.6));
+    expect(service.camera.value!.signal, SignalQuality.waiting);
+    expect(service.camera.value!.fps, closeTo(240, 2));
+    expect(service.camera.value!.lostFramesPercent, 0);
+    expect(service.camera.value!.exposureMs, 2);
+    expect(service.camera.value!.iso, 400);
+
+    // Le volant tourne avec des traits bien nets : signal bon.
+    final wheel = _wheel(cadence: 60, steady: 5.3, deceleration: 20, ergo: ergo.value);
+    await play(wheel.sublist(0, 3 * _fps), offsetFrames: _fps);
+    expect(service.session.value!.phase, TestPhase.running);
+    expect(service.camera.value!.signal, SignalQuality.good);
+    expect(service.camera.value!.contrast, greaterThan(0.25));
+
+    // Plus de traits en plein effort (téléphone bougé) : signal perdu.
+    await play(List.filled(_fps, 0.6), offsetFrames: 4 * _fps);
+    expect(service.session.value!.phase, TestPhase.running);
+    expect(service.camera.value!.signal, SignalQuality.lost);
+  });
+
+  test('Traits peu contrastés : signal faible', () async {
+    await service.arm(TestProtocol.frictionCalibration);
+    final wheel = _wheel(cadence: 60, steady: 5.3, deceleration: 20, ergo: ergo.value);
+    // Même volant, mais l'écart clair/foncé passe de 0,3 à 0,06.
+    final pale = [for (final y in wheel) 0.6 - (0.6 - y) * 0.6];
+    await play(pale.sublist(0, 3 * _fps));
+    expect(service.session.value!.phase, TestPhase.running);
+    expect(service.camera.value!.signal, SignalQuality.weak);
+  });
+
+  test('Zone modifiable seulement avant le départ, sans faux départ', () async {
+    await service.arm(TestProtocol.frictionCalibration);
+    await play(List.filled(_fps, 0.6));
+    const moved = Rect.fromLTWH(0.1, 0.3, 0.5, 0.2);
+    service.setRoi(moved);
+    await pumpEventQueue();
+    expect(channel.sentRoi, moved);
+    expect(channel.savedRoi, moved);
+    expect(service.camera.value!.roi, moved);
+
+    // Pendant le déplacement, le rectangle glisse sur les secteurs :
+    // ces variations ne doivent pas lancer le test.
+    final sliding = [for (var i = 0; i < _fps ~/ 3; i++) i.isEven ? 0.3 : 0.6];
+    await play(sliding, offsetFrames: _fps);
+    expect(service.session.value!.phase, TestPhase.armed);
+
+    // Le volant tourne ensuite : départ normal.
+    final wheel = _wheel(cadence: 60, steady: 5.3, deceleration: 20, ergo: ergo.value);
+    await play(wheel.sublist(0, 2 * _fps), offsetFrames: 2 * _fps);
+    expect(service.session.value!.phase, TestPhase.running);
+
+    // En plein effort, la zone ne bouge plus.
+    service.setRoi(const Rect.fromLTWH(0, 0, 0.3, 0.3));
+    await pumpEventQueue();
+    expect(channel.sentRoi, moved);
+    expect(service.camera.value!.roi, moved);
+  });
+
+  test('Caméra éteinte à la fin : plus d\'état caméra', () async {
+    await service.arm(TestProtocol.incremental);
+    expect(service.camera.value, isNotNull);
+    await service.stop();
+    expect(service.camera.value, isNull);
   });
 }
