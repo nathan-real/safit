@@ -96,6 +96,7 @@ class TestResult {
     this.bouts = const [],
     this.heartRatePowerSlope,
     this.provisionalErgocycle = false,
+    this.interrupted = false,
   });
 
   final String id;
@@ -137,6 +138,10 @@ class TestResult {
   /// d'ergocycle provisoires.
   final bool provisionalErgocycle;
 
+  /// Vrai si le test a été arrêté avant la fin : les chiffres ne portent que
+  /// sur la partie faite, souvent sans décélération (donc sans puissance).
+  final bool interrupted;
+
   factory TestResult.fromJson(Map<String, Object?> j) => TestResult(
         id: j['id'] as String,
         protocol: TestProtocol.values.byName(j['protocol'] as String),
@@ -161,6 +166,7 @@ class TestResult {
         ],
         heartRatePowerSlope: _double(j['heartRatePowerSlope']),
         provisionalErgocycle: j['provisionalErgocycle'] as bool? ?? false,
+        interrupted: j['interrupted'] as bool? ?? false,
       );
 
   Map<String, Object?> toJson() => {
@@ -181,6 +187,7 @@ class TestResult {
         'bouts': [for (final b in bouts) b.toJson()],
         'heartRatePowerSlope': heartRatePowerSlope,
         'provisionalErgocycle': provisionalErgocycle,
+        'interrupted': interrupted,
       };
 }
 

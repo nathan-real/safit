@@ -9,6 +9,7 @@ import '../../domain/signal_processing/frame_stats.dart';
 import '../../domain/signal_processing/linear_fit.dart';
 import '../../domain/signal_processing/mark_detector.dart';
 import '../../models/camera_monitor.dart';
+import '../../models/camera_settings.dart';
 import '../../models/ergocycle_parameters.dart';
 import '../../models/test_protocol.dart';
 import '../../models/test_session.dart';
@@ -29,11 +30,13 @@ import 'test_data_service.dart';
 /// Une seconde après le démarrage de la caméra (le temps qu'elle règle la
 /// lumière et la netteté), l'exposition et la mise au point sont bloquées :
 /// sans ce blocage, les essais du 09/12 perdaient jusqu'à 24 % des images
-/// et l'image s'assombrissait pendant le test.
+/// et l'image s'assombrissait pendant le test. Les réglages de la caméra
+/// ([CameraSettings]) choisissent ces blocages et la correction d'exposition.
 class RealTestService implements TestDataService {
   RealTestService({
     required this._heartRate,
     required this._ergocycle,
+    this._cameraSettings,
     HighSpeedCameraChannel? channel,
     this.idleTimeout = const Duration(milliseconds: 1500),
   }) : _camera = channel ?? HighSpeedCameraChannel();
@@ -41,6 +44,9 @@ class RealTestService implements TestDataService {
   final HeartRateService _heartRate;
   final ValueListenable<ErgocycleParameters> _ergocycle;
   final HighSpeedCameraChannel _camera;
+  final ValueListenable<CameraSettings>? _cameraSettings;
+
+  CameraSettings get _settings => _cameraSettings?.value ?? const CameraSettings();
 
   /// Sans trait pendant cette durée, le volant est considéré arrêté.
   final Duration idleTimeout;
@@ -161,6 +167,12 @@ class RealTestService implements TestDataService {
       final camera = await _camera.start(roi);
       if (generation != _generation || !_cameraOn) return;
       _stats = FrameStats(nominalFps: camera.fps.toDouble());
+      final compensation = _settings.exposureCompensation.clamp(
+        camera.aeCompensationMin,
+        camera.aeCompensationMax,
+      );
+      if (compensation != 0) await _camera.setExposureCompensation(compensation);
+      if (generation != _generation || !_cameraOn) return;
       _monitor.value = CameraMonitor(
         textureId: camera.textureId,
         previewWidth: camera.previewWidth,
@@ -288,11 +300,13 @@ class RealTestService implements TestDataService {
     return detector.contrast < weakContrast ? SignalQuality.weak : SignalQuality.good;
   }
 
-  /// Bloque l'exposition et la mise au point à leur réglage du moment.
+  /// Bloque l'exposition et la mise au point à leur réglage du moment,
+  /// si les réglages de la caméra le demandent.
   Future<void> _lockCameraSettings() async {
+    final settings = _settings;
     try {
-      await _camera.setExposureLocked(true);
-      await _camera.setFocusLocked(true);
+      if (settings.lockExposure) await _camera.setExposureLocked(true);
+      if (settings.lockFocus) await _camera.setFocusLocked(true);
     } on PlatformException {
       // Caméra arrêtée entre-temps : rien à bloquer.
     } on MissingPluginException {

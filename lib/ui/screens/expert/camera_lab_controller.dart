@@ -8,14 +8,34 @@ import 'package:flutter/services.dart';
 
 import '../../../domain/signal_processing/frame_stats.dart';
 import '../../../domain/signal_processing/mark_detector.dart';
+import '../../../models/camera_monitor.dart';
+import '../../../models/camera_settings.dart';
 import '../../../services/camera/high_speed_channel.dart';
+import '../../../services/storage/camera_settings_service.dart';
+import '../../../services/test/real_test_service.dart';
 
-/// Logique de l'écran « Prototype caméra » : reçoit les mesures, calcule les
+/// Logique du réglage de la caméra : reçoit les mesures, calcule les
 /// statistiques, détecte les traits et enregistre vidéo + CSV à la demande.
+///
+/// Les réglages (blocages, correction d'exposition) partent des derniers
+/// choisis et sont enregistrés à chaque changement : le test les reprend.
+/// Comme pendant le test, les blocages sont appliqués 1 s après le
+/// démarrage de la caméra, le temps qu'elle règle lumière et netteté.
 class CameraLabController extends ChangeNotifier {
-  CameraLabController(this._camera);
+  CameraLabController(this._camera, {CameraSettingsService? settings}) : _settings = settings {
+    final saved = settings?.settings.value ?? const CameraSettings();
+    exposureLocked = saved.lockExposure;
+    focusLocked = saved.lockFocus;
+    exposureCompensation = saved.exposureCompensation;
+  }
 
   final HighSpeedCameraChannel _camera;
+  final CameraSettingsService? _settings;
+
+  /// Temps laissé à la caméra pour régler lumière et netteté avant les blocages.
+  static const settle = Duration(seconds: 1);
+  Timer? _lockTimer;
+  bool _disposed = false;
 
   /// Durée affichée sur la courbe.
   static const chartWindowNs = 2000000000;
@@ -28,10 +48,17 @@ class CameraLabController extends ChangeNotifier {
   bool stopping = false;
 
   Rect roi = const Rect.fromLTWH(0.2, 0.4, 0.6, 0.15);
+
+  /// Faux tant qu'aucune zone n'a été mémorisée sur le téléphone.
+  bool roiSaved = false;
+
+  /// Blocage de l'exposition choisi (appliqué [settle] après chaque réglage).
   bool exposureLocked = false;
 
   /// Correction d'exposition, en pas de [HighSpeedSession.aeCompensationStep] EV.
   int exposureCompensation = 0;
+
+  /// Blocage de la mise au point choisi (appliqué [settle] après le démarrage).
   bool focusLocked = false;
   bool torchOn = false;
 
@@ -84,6 +111,17 @@ class CameraLabController extends ChangeNotifier {
     return sqrt(variance) / 1e6;
   }
 
+  /// Qualité du signal, comme sur l'écran du test.
+  SignalQuality get signal {
+    final marks = detector.marks;
+    if (marks.isEmpty || chart.isEmpty) return SignalQuality.waiting;
+    // Plus de trait depuis un moment : le volant est arrêté.
+    if (chart.last.$1 - marks.last > 1200000000) return SignalQuality.waiting;
+    return detector.contrast < RealTestService.weakContrast
+        ? SignalQuality.weak
+        : SignalQuality.good;
+  }
+
   /// Vitesse du volant (tours/min), d'après l'intervalle moyen entre traits.
   double? get wheelRpm {
     final interval = meanIntervalMs;
@@ -98,6 +136,13 @@ class CameraLabController extends ChangeNotifier {
     try {
       _subscription = _camera.samples.listen(_onBatch, onError: _onStreamError);
       final s = await _camera.start(roi);
+      if (_disposed) {
+        // Écran quitté pendant l'ouverture : on ne laisse pas la caméra allumée.
+        await _camera.stop();
+        await _subscription?.cancel();
+        _subscription = null;
+        return;
+      }
       session = s;
       torchOn = s.torchOn;
       stats = FrameStats(nominalFps: s.fps.toDouble());
@@ -107,9 +152,7 @@ class CameraLabController extends ChangeNotifier {
       _lastAnalyzedNs = 0;
       exposureCompensation = exposureCompensation.clamp(s.aeCompensationMin, s.aeCompensationMax);
       if (exposureCompensation != 0) await _camera.setExposureCompensation(exposureCompensation);
-      if (exposureLocked) await _camera.setExposureLocked(true);
-      // Le focus n'est bloqué qu'à la demande, une fois l'image nette.
-      focusLocked = false;
+      _lockAfterSettle();
     } on PlatformException catch (e) {
       error = e.message ?? e.code;
       await _subscription?.cancel();
@@ -124,6 +167,7 @@ class CameraLabController extends ChangeNotifier {
   Future<void> stop() async {
     if (session == null || stopping) return;
     stopping = true;
+    _lockTimer?.cancel();
     notifyListeners();
     try {
       await _camera.stop();
@@ -145,6 +189,7 @@ class CameraLabController extends ChangeNotifier {
       final saved = await _camera.loadRoi();
       if (saved != null) {
         roi = saved;
+        roiSaved = true;
         notifyListeners();
       }
     } on MissingPluginException {
@@ -155,6 +200,7 @@ class CameraLabController extends ChangeNotifier {
   /// Déplace la zone de détection et la mémorise : elle servira à chaque test.
   void setRoi(Rect value) {
     roi = value;
+    roiSaved = true;
     if (isRunning) _camera.setRoi(value);
     _camera.saveRoi(value);
     notifyListeners();
@@ -163,12 +209,20 @@ class CameraLabController extends ChangeNotifier {
   void setExposureLocked(bool value) {
     exposureLocked = value;
     if (isRunning) _camera.setExposureLocked(value);
+    _save();
     notifyListeners();
   }
 
+  /// Une exposition bloquée ignore la correction : on la relâche le temps
+  /// que la caméra s'adapte, puis on la rebloque.
   void setExposureCompensation(int steps) {
     exposureCompensation = steps;
-    if (isRunning) _camera.setExposureCompensation(steps);
+    if (isRunning) {
+      if (exposureLocked) _camera.setExposureLocked(false);
+      _camera.setExposureCompensation(steps);
+      _lockAfterSettle();
+    }
+    _save();
     notifyListeners();
   }
 
@@ -178,16 +232,47 @@ class CameraLabController extends ChangeNotifier {
   void setFocusLocked(bool value) {
     focusLocked = value;
     if (isRunning) _camera.setFocusLocked(value);
+    _save();
     notifyListeners();
   }
 
-  /// Le flash change beaucoup la lumière : on relâche l'exposition pour que la
-  /// caméra s'y adapte, sinon l'image resterait trop claire ou trop sombre.
+  /// Le flash change beaucoup la lumière : on relâche l'exposition le temps
+  /// que la caméra s'y adapte, puis on la rebloque si elle doit l'être.
   void setTorch(bool value) {
     torchOn = value;
     _camera.setTorch(value);
-    if (exposureLocked) setExposureLocked(false);
+    if (isRunning && exposureLocked) {
+      _camera.setExposureLocked(false);
+      _lockAfterSettle();
+    }
     notifyListeners();
+  }
+
+  /// Applique les blocages choisis une fois la caméra réglée.
+  void _lockAfterSettle() {
+    _lockTimer?.cancel();
+    if (!exposureLocked && !focusLocked) return;
+    _lockTimer = Timer(settle, () async {
+      if (!isRunning || stopping) return;
+      try {
+        if (exposureLocked) await _camera.setExposureLocked(true);
+        if (focusLocked) await _camera.setFocusLocked(true);
+      } on PlatformException {
+        // Caméra arrêtée entre-temps.
+      }
+    });
+  }
+
+  void _save() {
+    final settings = _settings;
+    if (settings == null) return;
+    settings.save(
+      settings.settings.value.copyWith(
+        lockExposure: exposureLocked,
+        lockFocus: focusLocked,
+        exposureCompensation: exposureCompensation,
+      ),
+    );
   }
 
   void setMarkersPerTurn(int value) {
@@ -299,8 +384,15 @@ class CameraLabController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _lockTimer?.cancel();
     stop();
+    _disposed = true;
     super.dispose();
   }
 }

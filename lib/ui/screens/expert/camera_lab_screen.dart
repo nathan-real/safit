@@ -10,8 +10,8 @@ import '../../widgets/safit_header.dart';
 import '../../widgets/safit_page.dart';
 import '../../widgets/section_header.dart';
 import 'camera_lab_controller.dart';
+import 'camera_settings_panel.dart';
 import 'luma_chart.dart';
-import 'roi_overlay.dart';
 
 /// Réglage de la caméra (expérimentateur) : on place la zone de détection,
 /// mémorisée pour tous les tests, et on vérifie la mesure.
@@ -34,45 +34,21 @@ class CameraLabScreen extends StatefulWidget {
 }
 
 class _CameraLabScreenState extends State<CameraLabScreen> {
-  final _lab = CameraLabController(HighSpeedCameraChannel());
-
-  bool _marksLoaded = false;
-
-  /// Agrandissement de l'aperçu, seulement pour placer la zone plus finement :
-  /// la caméra et l'analyse ne changent pas.
-  double _zoom = 1;
-
-  /// Point de l'aperçu (0..1) qui reste fixe quand on agrandit : le centre de
-  /// la zone au moment du choix du zoom. Il ne suit pas la zone pendant qu'on
-  /// la déplace, sinon l'image bougerait sous le doigt.
-  Offset _zoomFocus = const Offset(0.5, 0.5);
-
-  void _setZoom(double zoom) {
-    setState(() {
-      _zoom = zoom;
-      _zoomFocus = _lab.roi.center;
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _lab.loadSavedRoi();
-  }
+  late final CameraLabController _lab;
+  bool _initialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_marksLoaded) return;
-    _marksLoaded = true;
-    _lab.setMarkersPerTurn(AppServices.of(context).ergocycle.parameters.value.marksPerFlywheelTurn);
-  }
-
-  /// Le nombre de traits est un paramètre de l'ergocycle : il sert aussi au test.
-  void _setMarks(int value) {
-    _lab.setMarkersPerTurn(value);
-    final ergocycle = AppServices.of(context).ergocycle;
-    ergocycle.save(ergocycle.parameters.value.copyWith(marksPerFlywheelTurn: _lab.markersPerTurn));
+    if (_initialized) return;
+    _initialized = true;
+    final services = AppServices.of(context);
+    _lab = CameraLabController(
+      services.cameraChannel ?? HighSpeedCameraChannel(),
+      settings: services.cameraSettings,
+    );
+    _lab.setMarkersPerTurn(services.ergocycle.parameters.value.marksPerFlywheelTurn);
+    _lab.loadSavedRoi();
   }
 
   @override
@@ -163,56 +139,7 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
         ),
       ),
       const SizedBox(height: AppSpacing.md),
-      Center(
-        child: SizedBox(
-          height: 300,
-          child: AspectRatio(
-            aspectRatio: session.previewWidth / session.previewHeight,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              // Agrandi autour de [_zoomFocus] : l'image remplit toujours le cadre.
-              child: Transform.scale(
-                scale: _zoom,
-                alignment: Alignment(_zoomFocus.dx * 2 - 1, _zoomFocus.dy * 2 - 1),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Texture(textureId: session.textureId),
-                    RoiOverlay(roi: _lab.roi, onChanged: _lab.setRoi, zoom: _zoom),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-      const SizedBox(height: AppSpacing.sm),
-      Center(
-        child: SegmentedButton<double>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: 1, label: Text('×1')),
-            ButtonSegment(value: 2, label: Text('×2')),
-            ButtonSegment(value: 4, label: Text('×4')),
-          ],
-          selected: {_zoom},
-          onSelectionChanged: (v) => _setZoom(v.first),
-        ),
-      ),
-      if (_zoom > 1)
-        Center(
-          child: TextButton.icon(
-            icon: const Icon(Icons.center_focus_strong_outlined, size: 18),
-            label: const Text('Recentrer sur la zone'),
-            onPressed: () => _setZoom(_zoom),
-          ),
-        ),
-      const SizedBox(height: AppSpacing.xs),
-      Text(
-        'Glissez le rectangle sur les traits ; la poignée ronde le redimensionne.',
-        style: textTheme.bodySmall,
-        textAlign: TextAlign.center,
-      ),
+      CameraPreviewEditor(lab: _lab),
       const SectionHeader(title: 'Luminosité (2 dernières secondes)'),
       SafitCard(
         child: LumaChart(
@@ -228,67 +155,7 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
         style: textTheme.bodySmall,
       ),
       const SectionHeader(title: 'Réglages'),
-      SafitCard(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-        child: Column(
-          children: [
-            if (session.hasTorch) ...[
-              SwitchListTile(
-                title: const Text('Flash'),
-                subtitle: Text(
-                  'Éclaire les traits en continu, aussi pendant les tests',
-                  style: textTheme.bodySmall,
-                ),
-                value: _lab.torchOn,
-                onChanged: _lab.setTorch,
-              ),
-              const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
-            ],
-            SwitchListTile(
-              title: const Text('Bloquer l\'exposition'),
-              subtitle: Text(
-                'Évite que la luminosité change toute seule',
-                style: textTheme.bodySmall,
-              ),
-              value: _lab.exposureLocked,
-              onChanged: _lab.setExposureLocked,
-            ),
-            if (session.canCompensateExposure) _exposureSlider(session, textTheme),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(_exposureReadings(), style: textTheme.bodySmall),
-              ),
-            ),
-            const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
-            SwitchListTile(
-              title: const Text('Bloquer la mise au point'),
-              subtitle: Text(_focusState(), style: textTheme.bodySmall),
-              value: _lab.focusLocked,
-              onChanged: _lab.setFocusLocked,
-            ),
-            const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
-            ListTile(
-              title: const Text('Traits sur le volant'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.remove),
-                    onPressed: () => _setMarks(_lab.markersPerTurn - 1),
-                  ),
-                  Text('${_lab.markersPerTurn}', style: textTheme.titleMedium),
-                  IconButton(
-                    icon: const Icon(Icons.add),
-                    onPressed: () => _setMarks(_lab.markersPerTurn + 1),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      CameraSettingsCard(lab: _lab),
       const SectionHeader(title: 'Mesures'),
       _StatsGrid(items: [
         ('Images capteur /s', _lab.sensorFps.toStringAsFixed(0), null),
@@ -332,50 +199,6 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
       ],
     ];
   }
-
-  /// Curseur de correction d'exposition : vers la gauche, image plus sombre et
-  /// temps de pose plus court, donc des traits moins flous.
-  Widget _exposureSlider(HighSpeedSession session, TextTheme textTheme) {
-    final ev = _lab.exposureCompensationEv;
-    final label = '${ev > 0 ? '+' : ''}${ev.toStringAsFixed(1)} EV';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.xs, AppSpacing.sm, 0),
-      child: Row(
-        children: [
-          Text('Exposition', style: textTheme.bodyMedium),
-          Expanded(
-            child: Slider(
-              min: session.aeCompensationMin.toDouble(),
-              max: session.aeCompensationMax.toDouble(),
-              divisions: session.aeCompensationMax - session.aeCompensationMin,
-              value: _lab.exposureCompensation.toDouble(),
-              label: label,
-              onChanged: (v) => _lab.setExposureCompensation(v.round()),
-            ),
-          ),
-          SizedBox(width: 64, child: Text(label, style: textTheme.bodySmall, textAlign: TextAlign.end)),
-        ],
-      ),
-    );
-  }
-
-  String _exposureReadings() {
-    final exposure = _lab.exposureTimeNs;
-    final pose = exposure < 0 ? '—' : '${(exposure / 1e6).toStringAsFixed(2)} ms';
-    final iso = _lab.iso < 0 ? '—' : '${_lab.iso}';
-    return 'Temps de pose : $pose · ISO $iso (plus court = traits moins flous)';
-  }
-
-  /// Libellé de CaptureResult.CONTROL_AF_STATE.
-  String _focusState() => switch (_lab.afState) {
-        4 => 'Bloquée, image nette',
-        5 => 'Bloquée, mais image floue : relâchez et réessayez',
-        1 || 3 => 'Mise au point en cours…',
-        2 => 'Nette (automatique)',
-        6 => 'Floue (automatique)',
-        0 => 'Mise au point automatique',
-        _ => _lab.focusLocked ? 'Bloquée' : 'Bloquez-la une fois l\'image nette',
-      };
 
   static String _fmt(double? value, int decimals, String unit) =>
       value == null ? '--' : '${value.toStringAsFixed(decimals)} $unit';

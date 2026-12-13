@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:safit/models/camera_monitor.dart';
+import 'package:safit/models/camera_settings.dart';
 import 'package:safit/models/ergocycle_parameters.dart';
 import 'package:safit/models/test_protocol.dart';
 import 'package:safit/models/test_session.dart';
@@ -23,6 +24,7 @@ class _FakeChannel implements HighSpeedCameraChannel {
   bool stopped = false;
   bool exposureLocked = false;
   bool focusLocked = false;
+  int? compensation;
   Rect? sentRoi;
   Rect? savedRoi;
   final _samples = StreamController<SampleBatch>.broadcast(sync: true);
@@ -47,6 +49,9 @@ class _FakeChannel implements HighSpeedCameraChannel {
       'cameraId': '0',
       'sensorOrientation': 90,
       'highSpeedOptions': <String>[],
+      'aeCompensationMin': -12,
+      'aeCompensationMax': 12,
+      'aeCompensationStep': 0.1666,
     });
   }
 
@@ -58,6 +63,9 @@ class _FakeChannel implements HighSpeedCameraChannel {
 
   @override
   Future<void> setFocusLocked(bool locked) async => focusLocked = locked;
+
+  @override
+  Future<void> setExposureCompensation(int steps) async => compensation = steps;
 
   @override
   Future<void> setRoi(Rect roi) async => sentRoi = roi;
@@ -287,5 +295,26 @@ void main() {
     expect(service.camera.value, isNotNull);
     await service.stop();
     expect(service.camera.value, isNull);
+  });
+
+  test('Le test applique les réglages caméra choisis', () async {
+    final settings = ValueNotifier(
+      const CameraSettings(lockExposure: false, lockFocus: true, exposureCompensation: -2),
+    );
+    final custom = RealTestService(
+      heartRate: heartRate,
+      ergocycle: ergo,
+      cameraSettings: settings,
+      channel: channel,
+    );
+    await custom.arm(TestProtocol.frictionCalibration);
+    expect(channel.compensation, -2);
+    await play(List.filled(_fps + 2, 0.6));
+    // Exposition laissée automatique, mise au point bloquée, comme choisi.
+    expect(channel.exposureLocked, isFalse);
+    expect(channel.focusLocked, isTrue);
+    await custom.abort();
+    custom.dispose();
+    settings.dispose();
   });
 }

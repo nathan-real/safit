@@ -70,7 +70,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(calibration);
     await tester.pumpAndSettle();
-    expect(find.text('Présentation'), findsOneWidget);
+    expect(find.text('CE QUE L\'ON MESURE'), findsOneWidget);
   });
 
   testWidgets('Les cartes capteurs ouvrent leurs écrans', (tester) async {

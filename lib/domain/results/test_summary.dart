@@ -12,6 +12,7 @@ TestResult summarizeTest(
   ErgocycleParameters ergo, {
   required String id,
   required DateTime date,
+  bool interrupted = false,
 }) {
   final samples = session.samples;
   final slope = session.decelerationSlope;
@@ -45,6 +46,7 @@ TestResult summarizeTest(
     avgPowerW: powerAt(avgCadence),
     peakPowerW: powerAt(peakCadence),
     provisionalErgocycle: ergo.provisional,
+    interrupted: interrupted,
     stages: [
       for (final MapEntry(key: index, value: target) in stageTargets.entries)
         _stage(index, target, samples.where((s) => s.stageIndex == index), powerAt),
@@ -60,6 +62,7 @@ TestResult summarizeBouts(
   ErgocycleParameters ergo, {
   required String id,
   required DateTime date,
+  bool interrupted = false,
 }) {
   final summaries = [
     for (final bout in bouts) summarizeTest(bout, ergo, id: id, date: date),
@@ -100,6 +103,7 @@ TestResult summarizeBouts(
     bouts: boutResults,
     heartRatePowerSlope: slope,
     provisionalErgocycle: ergo.provisional,
+    interrupted: interrupted,
   );
 }
 

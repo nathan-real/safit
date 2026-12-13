@@ -7,9 +7,11 @@ import 'ble/heart_rate_service.dart';
 import 'ble/mock_heart_rate_service.dart';
 import 'ble/polar_heart_rate_service.dart';
 import 'camera/camera_service.dart';
+import 'camera/high_speed_channel.dart';
 import 'camera/mock_camera_service.dart';
 import 'camera/real_camera_service.dart';
 import 'storage/account_service.dart';
+import 'storage/camera_settings_service.dart';
 import 'storage/ergocycle_service.dart';
 import 'storage/local_account_service.dart';
 import 'storage/local_results_service.dart';
@@ -32,11 +34,18 @@ class ServiceRegistry {
     required this.results,
     required this.account,
     required this.ergocycle,
+    required this.cameraSettings,
+    this.cameraChannel,
   });
 
   /// Tout simulé, en mémoire. [live] à faux coupe les minuteries (tests
   /// automatisés). [account] : état du compte au lancement.
-  factory ServiceRegistry.mock({bool live = true, AccountStatus account = AccountStatus.loggedIn}) {
+  /// [cameraChannel] : fausse caméra 240 i/s, pour tester les écrans qui filment.
+  factory ServiceRegistry.mock({
+    bool live = true,
+    AccountStatus account = AccountStatus.loggedIn,
+    HighSpeedCameraChannel? cameraChannel,
+  }) {
     return ServiceRegistry(
       heartRate: MockHeartRateService(live: live),
       camera: MockCameraService(),
@@ -44,6 +53,8 @@ class ServiceRegistry {
       results: MockResultsService(),
       account: MockAccountService(initial: account),
       ergocycle: MemoryErgocycleService(),
+      cameraSettings: MemoryCameraSettingsService(),
+      cameraChannel: cameraChannel,
     );
   }
 
@@ -59,12 +70,17 @@ class ServiceRegistry {
     final HeartRateService heartRate =
         isPhone && !simulatedBelt ? PolarHeartRateService(store: store) : MockHeartRateService();
     final ergocycle = LocalErgocycleService(store);
+    final cameraSettings = LocalCameraSettingsService(store);
     final CameraService camera;
     final TestDataService testData;
     if (isPhone) {
       camera = RealCameraService();
       testData = AutoTestService(
-        real: RealTestService(heartRate: heartRate, ergocycle: ergocycle.parameters),
+        real: RealTestService(
+          heartRate: heartRate,
+          ergocycle: ergocycle.parameters,
+          cameraSettings: cameraSettings.settings,
+        ),
         simulated: MockTestService(),
         cameraReady: () {
           final c = camera.state.value;
@@ -82,6 +98,8 @@ class ServiceRegistry {
       results: LocalResultsService(store),
       account: LocalAccountService(store),
       ergocycle: ergocycle,
+      cameraSettings: cameraSettings,
+      cameraChannel: isPhone ? HighSpeedCameraChannel() : null,
     );
   }
 
@@ -92,9 +110,16 @@ class ServiceRegistry {
   final AccountService account;
   final ErgocycleService ergocycle;
 
+  /// Derniers réglages de la caméra (exposition, mise au point).
+  final CameraSettingsService cameraSettings;
+
+  /// Accès direct à la caméra 240 i/s pour l'aperçu en direct ; null sans
+  /// vraie caméra (émulateur, ordinateur, tests).
+  final HighSpeedCameraChannel? cameraChannel;
+
   /// Relit ce qui est enregistré sur le téléphone (compte, réglages).
   Future<void> load() async {
-    await Future.wait([account.load(), ergocycle.load()]);
+    await Future.wait([account.load(), ergocycle.load(), cameraSettings.load()]);
   }
 
   void dispose() {
@@ -103,6 +128,7 @@ class ServiceRegistry {
     testData.dispose();
     account.dispose();
     ergocycle.dispose();
+    cameraSettings.dispose();
   }
 }
 

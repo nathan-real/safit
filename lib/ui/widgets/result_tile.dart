@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
+
 import '../../core/utils/formatters.dart';
 import '../../models/test_protocol.dart';
 import '../../models/test_result.dart';
@@ -33,8 +35,37 @@ class ResultTile extends StatelessWidget {
       iconColor: result.protocol.color,
       title: result.protocol.title,
       subtitle: formatDateTime(result.date),
-      footer: Text(metrics.join(' · ')),
+      footer: result.interrupted
+          ? Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const InterruptedBadge(),
+                if (metrics.isNotEmpty) Text(metrics.join(' · ')),
+              ],
+            )
+          : Text(metrics.join(' · ')),
       onTap: () => TestResultScreen.open(context, result),
+    );
+  }
+}
+
+/// Étiquette d'un test arrêté avant la fin.
+class InterruptedBadge extends StatelessWidget {
+  const InterruptedBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'Interrompu',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppColors.warning),
+      ),
     );
   }
 }

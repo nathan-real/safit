@@ -6,6 +6,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../models/test_protocol.dart';
 import '../../../models/test_result.dart';
 import '../../widgets/protocol_icon.dart';
+import '../../widgets/result_tile.dart';
 import '../../widgets/safit_button.dart';
 import '../../widgets/safit_card.dart';
 import '../../widgets/safit_header.dart';
@@ -57,12 +58,25 @@ class TestResultScreen extends StatelessWidget {
                   children: [
                     Text(r.protocol.title, style: textTheme.titleLarge),
                     Text(formatDateTime(r.date), style: textTheme.bodySmall),
+                    if (r.interrupted) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      const InterruptedBadge(),
+                    ],
                   ],
                 ),
               ),
-              if (justFinished) const Icon(Icons.check_circle, color: AppColors.accent, size: 32),
+              if (justFinished && !r.interrupted)
+                const Icon(Icons.check_circle, color: AppColors.accent, size: 32),
             ],
           ),
+          if (r.interrupted) ...[
+            const SizedBox(height: AppSpacing.lg),
+            const _Notice(
+              'Test interrompu avant la fin : les chiffres ne portent que sur la partie '
+              'faite. Sans décélération mesurée, la force et la puissance ne sont pas calculées.',
+              warning: true,
+            ),
+          ],
           const SectionHeader(title: 'Bilan'),
           _Grid(tiles: _summaryTiles(r)),
           if (r.stages.isNotEmpty) ...[

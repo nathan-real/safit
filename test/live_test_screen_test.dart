@@ -15,19 +15,30 @@ void main() {
   // Le test simulé envoie des valeurs toutes les 250 ms : on avance l'horloge
   // avec pump(durée) plutôt que pumpAndSettle, qui n'aurait jamais fini.
   Future<void> openLive(WidgetTester tester, TestProtocol protocol) async {
+    // Ouvert par-dessus un écran de départ, comme dans l'app : « Arrêter »
+    // peut alors revenir en arrière.
+    final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       AppServices(
         registry: services,
-        child: MaterialApp(theme: AppTheme.dark, home: LiveTestScreen(protocol: protocol)),
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('Départ')),
+        ),
       ),
     );
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => LiveTestScreen(protocol: protocol)),
+    );
+    await tester.pump();
     await tester.pump();
   }
 
   /// Retire l'écran avant la fin du test (et donc avant de libérer les services).
   Future<void> close(WidgetTester tester) => tester.pumpWidget(const SizedBox());
 
-  testWidgets('Incrémental : attente, cible, palier, arrêt puis décélération', (tester) async {
+  testWidgets('Incrémental : attente, cible, palier, signal de fin puis décélération', (tester) async {
     await openLive(tester, TestProtocol.incremental);
     expect(find.text('Commencez à pédaler'), findsOneWidget);
 
@@ -40,12 +51,8 @@ void main() {
     );
     expect(find.text('bpm'), findsOneWidget);
 
-    await tester.tap(find.text('Arrêter'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Arrêter le test ?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Arrêter'));
-    await tester.pump();
+    // Fin des 5 paliers : signal d'arrêt, puis décélération.
+    await tester.pump(const Duration(minutes: 5));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Arrêtez de pédaler'), findsOneWidget);
     expect(find.text('Vitesse du volant'), findsOneWidget);
@@ -143,6 +150,81 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Commencez à pédaler'), findsOneWidget);
+    await close(tester);
+  });
+
+  /// Laisse se fermer la fenêtre puis l'écran du test.
+  Future<void> settleClose(WidgetTester tester) async {
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+  }
+
+  Future<void> tapStop(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(FilledButton, 'Arrêter'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Arrêter le test ?'), findsOneWidget);
+  }
+
+  testWidgets('Arrêter sans enregistrer : le test s\'arrête vraiment, rien n\'est gardé',
+      (tester) async {
+    final before = (await services.results.listResults()).length;
+    await openLive(tester, TestProtocol.incremental);
+    await tester.pump(const Duration(seconds: 5));
+    await tapStop(tester);
+    await tester.tap(find.text('Arrêter sans enregistrer'));
+    await settleClose(tester);
+
+    expect(find.byType(LiveTestScreen), findsNothing);
+    expect(services.testData.session.value, isNull);
+    expect((await services.results.listResults()).length, before);
+    // Plus rien ne tourne : le temps qui passe ne relance rien.
+    await tester.pump(const Duration(seconds: 30));
+    expect(services.testData.session.value, isNull);
+    await close(tester);
+  });
+
+  testWidgets('Arrêter et enregistrer : le test est gardé, marqué « interrompu »',
+      (tester) async {
+    await openLive(tester, TestProtocol.incremental);
+    await tester.pump(const Duration(seconds: 20));
+    await tapStop(tester);
+    await tester.tap(find.text('Arrêter et enregistrer'));
+    await settleClose(tester);
+
+    final saved = (await services.results.listResults()).first;
+    expect(saved.protocol, TestProtocol.incremental);
+    expect(saved.interrupted, isTrue);
+    expect(saved.avgCadenceRpm, isNotNull);
+    expect(find.text('Bilan'), findsOneWidget);
+    expect(find.text('Interrompu'), findsOneWidget);
+    expect(find.textContaining('Test interrompu avant la fin'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('Pendant la décélération aussi, on peut arrêter', (tester) async {
+    await openLive(tester, TestProtocol.frictionCalibration);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Arrêtez de pédaler'), findsOneWidget);
+    await tapStop(tester);
+    await tester.tap(find.text('Arrêter sans enregistrer'));
+    await settleClose(tester);
+    expect(find.byType(LiveTestScreen), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('Avant le départ, « Annuler » ne propose pas d\'enregistrer', (tester) async {
+    await openLive(tester, TestProtocol.incremental);
+    await tester.tap(find.text('Annuler'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Annuler le test ?'), findsOneWidget);
+    expect(find.text('Arrêter et enregistrer'), findsNothing);
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await settleClose(tester);
+    expect(find.byType(LiveTestScreen), findsNothing);
     await close(tester);
   });
 }

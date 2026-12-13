@@ -160,28 +160,6 @@ class _LiveTestScreenState extends State<LiveTestScreen> {
     setState(() => _result = result);
   }
 
-  /// Pendant le repos, quitter fait perdre l'essai déjà fait : on demande.
-  Future<void> _confirmLeaveDuringRest() async {
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Abandonner le test ?'),
-        content: const Text('L\'essai 1 ne sera pas enregistré.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Rester'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Abandonner'),
-          ),
-        ],
-      ),
-    );
-    if (leave == true && mounted) Navigator.of(context).pop();
-  }
-
   /// Titre de l'écran : l'essai en cours pour le sous-maximal.
   String _title() {
     if (_boutCount == 1) return widget.protocol.title;
@@ -189,42 +167,77 @@ class _LiveTestScreenState extends State<LiveTestScreen> {
     return 'Sous-max · essai ${min(current, _boutCount)}/$_boutCount';
   }
 
+  /// « Arrêter » arrête vraiment le test : caméra éteinte tout de suite.
+  /// Si quelque chose a déjà été mesuré, on demande s'il faut le garder ;
+  /// le test enregistré est alors marqué « interrompu ».
   Future<void> _confirmStop() async {
-    if (_resting) return _confirmLeaveDuringRest();
-    final s = _test.session.value;
-    if (s == null || !s.isActive) {
+    final s = _resting ? null : _test.session.value;
+    if (!_resting && (s == null || !s.isActive)) {
       if (mounted) Navigator.of(context).pop();
       return;
     }
-    final armed = s.phase == TestPhase.armed;
-    final confirmed = await showDialog<bool>(
+    final measured = _completedBouts.isNotEmpty || (s?.samples.isNotEmpty ?? false);
+    final notStarted = s?.phase == TestPhase.armed && _completedBouts.isEmpty;
+    final choice = await showDialog<_StopChoice>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(armed ? 'Annuler le test ?' : 'Arrêter le test ?'),
+        title: Text(notStarted ? 'Annuler le test ?' : 'Arrêter le test ?'),
         content: Text(
-          armed
+          notStarted
               ? 'La mesure n\'a pas encore commencé.'
-              : 'Arrêtez de pédaler ensuite : le volant doit ralentir seul.',
+              : measured
+              ? 'Le test s\'arrête tout de suite et la caméra s\'éteint. '
+                    'Voulez-vous garder ce qui a déjà été mesuré ? '
+                    'Il sera marqué « interrompu » dans l\'historique.'
+              : 'Le test s\'arrête tout de suite. Rien n\'a encore été mesuré.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(context).pop(_StopChoice.resume),
             child: const Text('Continuer le test'),
           ),
           TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(armed ? 'Annuler' : 'Arrêter'),
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(context).pop(_StopChoice.discard),
+            child: Text(
+              notStarted
+                  ? 'Annuler'
+                  : measured
+                  ? 'Arrêter sans enregistrer'
+                  : 'Arrêter',
+            ),
           ),
+          if (measured && !notStarted)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(_StopChoice.save),
+              child: const Text('Arrêter et enregistrer'),
+            ),
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-    if (armed) {
-      await _test.abort();
-      if (mounted) Navigator.of(context).pop();
+    if (choice == null || choice == _StopChoice.resume || !mounted) return;
+    _restTicker?.cancel();
+    await _test.abort();
+    if (!mounted) return;
+    if (choice == _StopChoice.save) {
+      final result = _saveInterrupted(s);
+      await TestResultScreen.replace(context, result);
     } else {
-      await _test.stop();
+      Navigator.of(context).pop();
     }
+  }
+
+  /// Enregistre ce qui a été mesuré avant l'arrêt : essais finis et essai en cours.
+  TestResult _saveInterrupted(TestSession? current) {
+    final bouts = [..._completedBouts, if (current != null && current.samples.isNotEmpty) current];
+    final now = DateTime.now();
+    final id = now.microsecondsSinceEpoch.toString();
+    final ergo = _ergocycle.value;
+    final result = bouts.length > 1
+        ? summarizeBouts(bouts, ergo, id: id, date: now, interrupted: true)
+        : summarizeTest(bouts.single, ergo, id: id, date: now, interrupted: true);
+    _results.save(result, recording: TestRecording.fromSessions(bouts));
+    return result;
   }
 
   @override
@@ -285,7 +298,12 @@ class _LiveTestScreenState extends State<LiveTestScreen> {
           variant: SafitButtonVariant.danger,
           onPressed: _confirmStop,
         ),
-        TestPhase.deceleration => null,
+        TestPhase.deceleration => SafitButton(
+          label: 'Arrêter',
+          icon: Icons.stop_rounded,
+          variant: SafitButtonVariant.danger,
+          onPressed: _confirmStop,
+        ),
         TestPhase.finished => SafitButton(
           label: 'Voir les résultats',
           icon: Icons.insights_outlined,
@@ -775,12 +793,14 @@ class _AbortedView extends StatelessWidget {
       padding: const EdgeInsets.only(top: AppSpacing.xxl * 2),
       child: Column(
         children: [
-          const Icon(Icons.check_circle, size: 80, color: AppColors.accent),
+          const Icon(Icons.stop_circle_outlined, size: 80, color: AppColors.warning),
           const SizedBox(height: AppSpacing.lg),
-          Text('Mesure terminée', style: textTheme.headlineMedium),
+          Text('Test arrêté', style: textTheme.headlineMedium),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Les résultats s\'afficheront ici.',
+            'La mesure n\'a pas pu continuer (caméra arrêtée ou zone non réglée). '
+            'Vérifiez la caméra puis relancez le test.',
+            textAlign: TextAlign.center,
             style: textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary),
           ),
         ],
@@ -813,3 +833,6 @@ class _SimulationBadge extends StatelessWidget {
     );
   }
 }
+
+/// Choix de la fenêtre « Arrêter le test ? ».
+enum _StopChoice { resume, discard, save }
