@@ -33,6 +33,7 @@ class CameraLabController extends ChangeNotifier {
   /// Correction d'exposition, en pas de [HighSpeedSession.aeCompensationStep] EV.
   int exposureCompensation = 0;
   bool focusLocked = false;
+  bool torchOn = false;
 
   /// Derniers réglages appliqués par la caméra (-1 si inconnus).
   int exposureTimeNs = -1;
@@ -98,6 +99,7 @@ class CameraLabController extends ChangeNotifier {
       _subscription = _camera.samples.listen(_onBatch, onError: _onStreamError);
       final s = await _camera.start(roi);
       session = s;
+      torchOn = s.torchOn;
       stats = FrameStats(nominalFps: s.fps.toDouble());
       detector.reset();
       chart.clear();
@@ -179,6 +181,15 @@ class CameraLabController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Le flash change beaucoup la lumière : on relâche l'exposition pour que la
+  /// caméra s'y adapte, sinon l'image resterait trop claire ou trop sombre.
+  void setTorch(bool value) {
+    torchOn = value;
+    _camera.setTorch(value);
+    if (exposureLocked) setExposureLocked(false);
+    notifyListeners();
+  }
+
   void setMarkersPerTurn(int value) {
     markersPerTurn = value.clamp(1, 64);
     notifyListeners();
@@ -198,7 +209,7 @@ class CameraLabController extends ChangeNotifier {
       ..writeln('# roi=${r.left.toStringAsFixed(3)},${r.top.toStringAsFixed(3)},'
           '${r.width.toStringAsFixed(3)},${r.height.toStringAsFixed(3)} '
           'marqueurs_par_tour=$markersPerTurn exposition_bloquee=$exposureLocked '
-          'correction_ev=${exposureCompensationEv.toStringAsFixed(2)} focus_bloque=$focusLocked')
+          'correction_ev=${exposureCompensationEv.toStringAsFixed(2)} focus_bloque=$focusLocked flash=$torchOn')
       ..writeln('# au debut : temps_de_pose_ms=${exposureTimeNs < 0 ? '?' : (exposureTimeNs / 1e6).toStringAsFixed(3)} '
           'iso=${iso < 0 ? '?' : iso}')
       ..writeln('# video=${_recordingVideoPath ?? '-'}')

@@ -22,6 +22,15 @@ class HeartRateSample {
   final List<int> rrIntervalsMs;
 }
 
+/// Pourquoi la ceinture n'est pas connectée, pour guider l'utilisateur.
+enum HeartRateProblem {
+  bluetoothOff,
+  permissionDenied,
+  notFound,
+  scanFailed,
+  connectionFailed,
+}
+
 /// État courant de la ceinture, tel qu'affiché par l'interface.
 class HeartRateState {
   const HeartRateState({
@@ -30,15 +39,24 @@ class HeartRateState {
     this.bpm,
     this.batteryPercent,
     this.foundDevices = const [],
+    this.problem,
   });
 
   final SensorConnection connection;
   final HeartRateDevice? device;
+
+  /// Null si aucune mesure récente (pas de contact, connexion perdue).
   final int? bpm;
   final int? batteryPercent;
 
   /// Ceintures trouvées lors de la dernière recherche.
   final List<HeartRateDevice> foundDevices;
+
+  /// Échec de la dernière recherche ou connexion.
+  final HeartRateProblem? problem;
+
+  /// Connexion perdue toute seule : on essaie de la rétablir.
+  bool get isReconnecting => connection == SensorConnection.connecting && device != null;
 
   bool get isConnected => connection == SensorConnection.connected;
 
@@ -55,6 +73,7 @@ class HeartRateState {
       bpm: bpm ?? this.bpm,
       batteryPercent: batteryPercent ?? this.batteryPercent,
       foundDevices: foundDevices ?? this.foundDevices,
+      problem: problem,
     );
   }
 }

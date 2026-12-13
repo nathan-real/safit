@@ -44,6 +44,7 @@ class HighSpeedCamera(context: Context) {
         val aeCompensationMin: Int,
         val aeCompensationMax: Int,
         val aeCompensationStep: Double,
+        val hasTorch: Boolean,
     )
 
     /** Derniers réglages appliqués par la caméra (lus dans les résultats de capture). */
@@ -68,6 +69,7 @@ class HighSpeedCamera(context: Context) {
     private var config: Config? = null
     private var exposureLocked = false
     private var exposureCompensation = 0
+    private var torchOn = false
 
     val readings = Readings()
 
@@ -117,6 +119,7 @@ class HighSpeedCamera(context: Context) {
             aeCompensationMin = aeRange(chars).lower,
             aeCompensationMax = aeRange(chars).upper,
             aeCompensationStep = aeStep(chars),
+            hasTorch = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
         )
     }
 
@@ -139,6 +142,7 @@ class HighSpeedCamera(context: Context) {
             aeCompensationMin = aeRange(chars).lower,
             aeCompensationMax = aeRange(chars).upper,
             aeCompensationStep = aeStep(chars),
+            hasTorch = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
         )
     }
 
@@ -205,6 +209,12 @@ class HighSpeedCamera(context: Context) {
         handler.post { runCatching { startRepeating() } }
     }
 
+    /** Flash allumé en continu. Peut être appelé avant [open]. */
+    fun setTorch(on: Boolean) {
+        torchOn = on
+        handler.post { runCatching { startRepeating() } }
+    }
+
     /**
      * Correction d'exposition, en pas de [Config.aeCompensationStep] EV : négative,
      * l'image est plus sombre et le temps de pose plus court (moins de flou).
@@ -241,6 +251,12 @@ class HighSpeedCamera(context: Context) {
             set(CaptureRequest.CONTROL_AE_LOCK, exposureLocked)
             set(CaptureRequest.CONTROL_AWB_LOCK, exposureLocked)
             set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureCompensation)
+            if (cfg.hasTorch) {
+                set(
+                    CaptureRequest.FLASH_MODE,
+                    if (torchOn) CameraMetadata.FLASH_MODE_TORCH else CameraMetadata.FLASH_MODE_OFF,
+                )
+            }
             // Le modèle « vidéo » est déjà en autofocus continu (s'il existe) : on ne
             // touche qu'au déclenchement, pour bloquer ou relâcher la mise au point.
             set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)

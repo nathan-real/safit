@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../models/camera_state.dart';
 import 'ble/heart_rate_service.dart';
 import 'ble/mock_heart_rate_service.dart';
+import 'ble/polar_heart_rate_service.dart';
 import 'camera/camera_service.dart';
 import 'camera/mock_camera_service.dart';
 import 'camera/real_camera_service.dart';
@@ -47,15 +48,20 @@ class ServiceRegistry {
   }
 
   /// Ce qu'utilise l'app : compte, historique et réglages enregistrés sur le
-  /// téléphone ; vraie caméra sur Android et iPhone. La ceinture reste simulée en
-  /// attendant la version Bluetooth.
+  /// téléphone ; vraie caméra et vraie ceinture Bluetooth sur Android et iPhone.
+  ///
+  /// Sans ceinture sous la main (émulateur) :
+  /// `flutter run --dart-define=CEINTURE_SIMULEE=true`.
   factory ServiceRegistry.forDevice() {
     final store = LocalStore.appDocuments();
-    final heartRate = MockHeartRateService();
+    const simulatedBelt = bool.fromEnvironment('CEINTURE_SIMULEE');
+    final isPhone = Platform.isAndroid || Platform.isIOS;
+    final HeartRateService heartRate =
+        isPhone && !simulatedBelt ? PolarHeartRateService(store: store) : MockHeartRateService();
     final ergocycle = LocalErgocycleService(store);
     final CameraService camera;
     final TestDataService testData;
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (isPhone) {
       camera = RealCameraService();
       testData = AutoTestService(
         real: RealTestService(heartRate: heartRate, ergocycle: ergocycle.parameters),

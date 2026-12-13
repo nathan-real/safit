@@ -29,10 +29,20 @@ class HeartRatePanel extends StatelessWidget {
             state: state,
             onDisconnect: allowDisconnect ? heartRate.disconnect : null,
           ),
-        SensorConnection.searching => const _Progress('Recherche de ceintures…'),
-        SensorConnection.connecting => const _Progress('Connexion…'),
+        SensorConnection.searching => switch (state.device) {
+            null => const _Progress('Recherche de ceintures…'),
+            // Recherche automatique de la dernière ceinture utilisée.
+            final last => _Progress('Recherche de ${last.name}…', onCancel: heartRate.disconnect),
+          },
+        SensorConnection.connecting => _Progress(
+            state.isReconnecting
+                ? 'Connexion perdue. Reconnexion à la ceinture…'
+                : 'Connexion…',
+            onCancel: heartRate.disconnect,
+          ),
         SensorConnection.disconnected => _BeltSearch(
             devices: state.foundDevices,
+            problem: state.problem,
             onScan: heartRate.scan,
             onConnect: heartRate.connect,
           ),
@@ -77,7 +87,13 @@ class _ConnectedBelt extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              Text('Fréquence cardiaque en direct', style: textTheme.bodySmall),
+              Text(
+                state.bpm == null
+                    ? 'En attente de mesure : vérifiez le contact avec la peau.'
+                    : 'Fréquence cardiaque en direct',
+                textAlign: TextAlign.center,
+                style: textTheme.bodySmall,
+              ),
               if (state.batteryPercent != null) ...[
                 const SizedBox(height: AppSpacing.lg),
                 Row(
@@ -120,19 +136,45 @@ class _ConnectedBelt extends StatelessWidget {
 class _BeltSearch extends StatelessWidget {
   const _BeltSearch({
     required this.devices,
+    this.problem,
     required this.onScan,
     required this.onConnect,
   });
 
   final List<HeartRateDevice> devices;
+  final HeartRateProblem? problem;
   final VoidCallback onScan;
   final void Function(HeartRateDevice) onConnect;
 
+  static String _explain(HeartRateProblem problem) => switch (problem) {
+        HeartRateProblem.bluetoothOff =>
+          'Le Bluetooth est éteint. Activez-le, puis relancez la recherche.',
+        HeartRateProblem.permissionDenied =>
+          'SAFiT n\'a pas accès au Bluetooth. Autorisez-le dans les réglages '
+              'du téléphone, puis relancez la recherche.',
+        HeartRateProblem.notFound =>
+          'Aucune ceinture trouvée. Portez-la avec les électrodes humidifiées, '
+              'vérifiez que le module est clipsé et fermez Polar Flow.',
+        HeartRateProblem.scanFailed =>
+          'La recherche n\'a pas pu démarrer. Réessayez dans quelques secondes.',
+        HeartRateProblem.connectionFailed =>
+          'Connexion impossible. Rapprochez le téléphone de la ceinture et réessayez.',
+      };
+
   @override
   Widget build(BuildContext context) {
+    final problem = this.problem;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (problem != null) ...[
+          Text(
+            _explain(problem),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.warning),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         Text(
           devices.isEmpty
               ? 'Mettez la ceinture, puis lancez la recherche.'
@@ -166,9 +208,10 @@ class _BeltSearch extends StatelessWidget {
 }
 
 class _Progress extends StatelessWidget {
-  const _Progress(this.label);
+  const _Progress(this.label, {this.onCancel});
 
   final String label;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -179,6 +222,10 @@ class _Progress extends StatelessWidget {
           const CircularProgressIndicator(),
           const SizedBox(height: AppSpacing.lg),
           Text(label, style: Theme.of(context).textTheme.bodyMedium),
+          if (onCancel != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            TextButton(onPressed: onCancel, child: const Text('Annuler')),
+          ],
         ],
       ),
     );

@@ -94,6 +94,9 @@ class TestSession {
     Duration? elapsed,
     double? cadenceRpm,
     int? heartRateBpm,
+
+    /// Vide la FC : sans mesure récente, l'ancienne valeur serait fausse.
+    bool clearHeartRate = false,
     double? targetCadenceRpm,
     int? stageIndex,
     int? stageCount,
@@ -109,7 +112,7 @@ class TestSession {
       phase: phase ?? this.phase,
       elapsed: elapsed ?? this.elapsed,
       cadenceRpm: cadenceRpm ?? this.cadenceRpm,
-      heartRateBpm: heartRateBpm ?? this.heartRateBpm,
+      heartRateBpm: clearHeartRate ? null : heartRateBpm ?? this.heartRateBpm,
       targetCadenceRpm: targetCadenceRpm ?? this.targetCadenceRpm,
       stageIndex: stageIndex ?? this.stageIndex,
       stageCount: stageCount ?? this.stageCount,

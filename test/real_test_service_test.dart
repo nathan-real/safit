@@ -170,6 +170,19 @@ void main() {
     expect(channel.stopped, isTrue);
   });
 
+  test('Ceinture perdue pendant le test : la FC ne reste pas figée', () async {
+    final wheel = _wheel(cadence: 60, steady: 5.3, deceleration: 20, ergo: ergo.value);
+    await service.arm(TestProtocol.frictionCalibration);
+    await play(wheel.sublist(0, 2 * _fps));
+    expect(service.session.value!.heartRateBpm, 72);
+
+    await heartRate.disconnect();
+    await play(wheel.sublist(2 * _fps, 4 * _fps), offsetFrames: 2 * _fps);
+    expect(service.session.value!.phase, TestPhase.running);
+    expect(service.session.value!.heartRateBpm, isNull);
+    expect(service.session.value!.samples.last.heartRateBpm, isNull);
+  });
+
   test('Sans zone de détection réglée : test annulé', () async {
     channel.roi = null;
     await service.arm(TestProtocol.forceVelocity);

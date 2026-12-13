@@ -20,7 +20,7 @@ import java.util.Locale
  * Pont avec Flutter.
  *
  * - `safit/highspeed` (méthodes) : start, stop, setRoi, setExposureLocked,
- *   setExposureCompensation, setFocusLocked, describe,
+ *   setExposureCompensation, setFocusLocked, setTorch (mémorisé), describe,
  *   loadRoi, saveRoi (zone de détection mémorisée sur le téléphone),
  *   startRecording, stopRecording, outputDirectory.
  * - `safit/highspeed/samples` (flux) : toutes les ~50 ms, un lot
@@ -85,6 +85,14 @@ class HighSpeedCameraPlugin(private val activity: Activity, engine: FlutterEngin
             }
             "setFocusLocked" -> {
                 camera?.setFocusLocked(call.arguments<Boolean>() == true)
+                result.success(null)
+            }
+            "setTorch" -> {
+                val on = call.arguments<Boolean>() == true
+                activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit()
+                    .putBoolean(KEY_TORCH, on)
+                    .apply()
+                camera?.setTorch(on)
                 result.success(null)
             }
             "startRecording" -> {
@@ -176,6 +184,9 @@ class HighSpeedCameraPlugin(private val activity: Activity, engine: FlutterEngin
         try {
             val cam = HighSpeedCamera(activity)
             val config = cam.selectConfig()
+            val torchOn = config.hasTorch &&
+                activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getBoolean(KEY_TORCH, false)
+            cam.setTorch(torchOn)
             val w = config.size.width
             val h = config.size.height
 
@@ -221,6 +232,8 @@ class HighSpeedCameraPlugin(private val activity: Activity, engine: FlutterEngin
                                 "aeCompensationMin" to config.aeCompensationMin,
                                 "aeCompensationMax" to config.aeCompensationMax,
                                 "aeCompensationStep" to config.aeCompensationStep,
+                                "hasTorch" to config.hasTorch,
+                                "torchOn" to torchOn,
                             ),
                         )
                     }
@@ -315,6 +328,7 @@ class HighSpeedCameraPlugin(private val activity: Activity, engine: FlutterEngin
         private const val PERMISSION_REQUEST = 4201
         private const val PREFS = "safit_camera"
         private const val KEY_ROI = "roi"
+        private const val KEY_TORCH = "torch"
         private const val FLUSH_INTERVAL_MS = 50L
 
         /** Temps laissé au décodeur pour finir l'analyse après l'arrêt. */

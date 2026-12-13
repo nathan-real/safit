@@ -253,6 +253,7 @@ class RealTestService implements TestDataService {
         elapsed: elapsed,
         cadenceRpm: cadence,
         heartRateBpm: heartRate,
+        clearHeartRate: heartRate == null,
         stageIndex: p.stageIndex,
         targetCadenceRpm: p.targetCadenceRpm,
         stageRemaining: p.stageRemaining,
@@ -276,6 +277,7 @@ class RealTestService implements TestDataService {
         elapsed: elapsed,
         cadenceRpm: cadence,
         heartRateBpm: heartRate,
+        clearHeartRate: heartRate == null,
         decelerationCurve: List.of(_curve),
       );
     }

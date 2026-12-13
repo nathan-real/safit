@@ -6,7 +6,7 @@ import UIKit
 /// (HighSpeedCameraPlugin.kt), pour que le code Dart soit identique.
 ///
 /// - `safit/highspeed` (méthodes) : start, stop, setRoi, setExposureLocked,
-///   setExposureCompensation, setFocusLocked, describe, loadRoi, saveRoi,
+///   setExposureCompensation, setFocusLocked, setTorch (mémorisé), describe, loadRoi, saveRoi,
 ///   startRecording, stopRecording, outputDirectory.
 /// - `safit/highspeed/samples` (flux) : toutes les ~50 ms, un lot
 ///   `{t, y, sensorFrames, encodedFrames, lastEncodedNs, exposureTimeNs, iso, afState}`.
@@ -42,6 +42,7 @@ final class HighSpeedCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler
   private var recorder: Recorder?
 
   private static let roiKey = "safit_camera_roi"
+  private static let torchKey = "safit_camera_torch"
 
   /// Sur iOS, les états de mise au point sont traduits dans les codes Android
   /// (CaptureResult.CONTROL_AF_STATE) qu'affiche l'écran caméra.
@@ -104,6 +105,11 @@ final class HighSpeedCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler
         let mode: AVCaptureDevice.FocusMode = locked ? .locked : .continuousAutoFocus
         if d.isFocusModeSupported(mode) { d.focusMode = mode }
       }
+      result(nil)
+    case "setTorch":
+      let on = call.arguments as? Bool ?? false
+      UserDefaults.standard.set(on, forKey: Self.torchKey)
+      configure { d in Self.applyTorch(on, to: d) }
       result(nil)
     case "startRecording":
       startRecording(result: result)
@@ -244,6 +250,12 @@ final class HighSpeedCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler
         session.startRunning()
         // Certains iPhone reprennent leur cadence par défaut au démarrage.
         try? self.applyFormat(config, to: cam)
+        // Le flash ne s'allume qu'une fois la caméra en marche.
+        let torchOn = cam.hasTorch && UserDefaults.standard.bool(forKey: Self.torchKey)
+        if torchOn, (try? cam.lockForConfiguration()) != nil {
+          Self.applyTorch(true, to: cam)
+          cam.unlockForConfiguration()
+        }
         DispatchQueue.main.async {
           self.flushTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             self?.flush()
@@ -264,6 +276,8 @@ final class HighSpeedCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler
             "aeCompensationMin": minBias,
             "aeCompensationMax": maxBias,
             "aeCompensationStep": Double(Self.biasStep),
+            "hasTorch": cam.hasTorch,
+            "torchOn": torchOn,
           ]
           result(opened)
         }
@@ -282,6 +296,12 @@ final class HighSpeedCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler
     cam.activeVideoMaxFrameDuration = duration
     if cam.isFocusModeSupported(.continuousAutoFocus) { cam.focusMode = .continuousAutoFocus }
     cam.unlockForConfiguration()
+  }
+
+  /// Flash en continu (à appeler pendant `lockForConfiguration`).
+  private static func applyTorch(_ on: Bool, to cam: AVCaptureDevice) {
+    let mode: AVCaptureDevice.TorchMode = on ? .on : .off
+    if cam.hasTorch, cam.isTorchModeSupported(mode) { cam.torchMode = mode }
   }
 
   /// Arrêt : on coupe la caméra, on envoie les dernières mesures, puis on libère.

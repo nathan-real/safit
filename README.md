@@ -17,3 +17,10 @@ Application mobile Flutter permettant de mesurer la puissance mécanique dévelo
    - Un smartphone physique avec le mode développeur activé (recommandé par rapport à l'émulateur en raison de l'utilisation de la caméra haute fréquence et du Bluetooth Low Energy).
 
 2. **Cloner et lancer le projet :**
+
+## Ceinture Polar H10
+
+- Humidifier les électrodes, serrer la sangle sous les pectoraux, clipser le module.
+- **Ne pas l'appairer dans les réglages Bluetooth du téléphone** : dans SAFiT, ouvrir **Polar H10 › Rechercher**, puis toucher la ceinture.
+- Après usage, déclipser le module pour économiser la pile.
+- Sans ceinture (émulateur) : `flutter run --dart-define=CEINTURE_SIMULEE=true`.

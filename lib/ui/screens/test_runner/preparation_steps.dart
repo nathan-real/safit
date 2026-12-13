@@ -241,7 +241,7 @@ class ReadyStep extends StatelessWidget {
                 builder: (_, belt, _) => CheckRow(
                   label: 'Polar H10',
                   state: belt.isConnected ? CheckState.ok : CheckState.missing,
-                  detail: belt.isConnected ? '${belt.bpm} bpm' : 'Non connectée',
+                  detail: belt.isConnected ? '${belt.bpm ?? '--'} bpm' : 'Non connectée',
                 ),
               ),
             ],
