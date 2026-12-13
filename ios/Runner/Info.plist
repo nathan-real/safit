@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>SAFiT filme le volant de l'ergocycle pour mesurer sa vitesse.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>SAFiT se connecte à la ceinture Polar H10 pour mesurer la fréquence cardiaque.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

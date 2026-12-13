@@ -144,6 +144,8 @@ class _HeartRateTile extends StatelessWidget {
     final (status, level) = switch (state.connection) {
       SensorConnection.connected => ('Connectée · ${state.bpm ?? '--'} bpm', StatusLevel.ready),
       SensorConnection.searching => ('Recherche…', StatusLevel.pending),
+      SensorConnection.connecting when state.isReconnecting =>
+        ('Reconnexion…', StatusLevel.pending),
       SensorConnection.connecting => ('Connexion…', StatusLevel.pending),
       SensorConnection.disconnected => ('Non connectée', StatusLevel.off),
     };

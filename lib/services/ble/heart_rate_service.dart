@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/heart_rate.dart';
 
 /// Accès à la ceinture cardiaque (Polar H10).
-/// Implémentations : [MockHeartRateService], puis la vraie version Bluetooth.
+/// Implémentations : [PolarHeartRateService] (Bluetooth) et [MockHeartRateService].
 abstract interface class HeartRateService {
   /// État courant (connexion, FC, batterie), observable par l'interface.
   ValueListenable<HeartRateState> get state;
