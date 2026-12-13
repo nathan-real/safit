@@ -49,7 +49,7 @@ class TestResultScreen extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(r.protocol.icon, size: 36, color: AppColors.accent),
+              Icon(r.protocol.icon, size: 36, color: r.protocol.color),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(

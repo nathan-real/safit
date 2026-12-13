@@ -1,9 +1,11 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:safit/app.dart';
 import 'package:safit/models/test_protocol.dart';
 import 'package:safit/models/test_result.dart';
 import 'package:safit/services/app_services.dart';
+import 'package:safit/ui/widgets/protocol_icon.dart';
 
 void main() {
   late ServiceRegistry services;
@@ -52,18 +54,21 @@ void main() {
     expect(find.text('Test incrémental'), findsOneWidget);
   });
 
-  testWidgets('Chaque test affiche son objectif et sa durée', (tester) async {
+  testWidgets('Chaque test affiche son résumé, sa durée et son étiquette', (tester) async {
     await tester.pumpWidget(SafitApp(services: services));
     await tester.tap(find.text('Tests'));
     await tester.pumpAndSettle();
 
     for (final protocol in TestProtocol.values) {
-      await tester.scrollUntilVisible(find.text(protocol.duration), 100);
-      expect(find.text(protocol.objective), findsOneWidget);
-      expect(find.text(protocol.duration), findsOneWidget);
+      await tester.scrollUntilVisible(find.text(protocol.tag), 100);
+      expect(find.text(protocol.tagline), findsOneWidget);
+      expect(find.text(protocol.shortDuration), findsOneWidget);
     }
 
-    await tester.tap(find.text(TestProtocol.frictionCalibration.title));
+    final calibration = find.text(TestProtocol.frictionCalibration.title);
+    await Scrollable.ensureVisible(tester.element(calibration), alignment: 0.4);
+    await tester.pumpAndSettle();
+    await tester.tap(calibration);
     await tester.pumpAndSettle();
     expect(find.text('Présentation'), findsOneWidget);
   });

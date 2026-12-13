@@ -42,7 +42,7 @@ class TutorialsScreen extends StatelessWidget {
             SafitCard(
               padding: EdgeInsets.zero,
               child: ExpansionTile(
-                leading: Icon(p.icon, color: AppColors.accent),
+                leading: Icon(p.icon, color: p.color),
                 title: Text(p.title),
                 subtitle: Text(p.duration, style: textTheme.bodySmall),
                 shape: const Border(),

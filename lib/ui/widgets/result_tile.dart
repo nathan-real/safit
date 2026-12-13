@@ -30,6 +30,7 @@ class ResultTile extends StatelessWidget {
     };
     return SafitListTile(
       icon: result.protocol.icon,
+      iconColor: result.protocol.color,
       title: result.protocol.title,
       subtitle: formatDateTime(result.date),
       footer: Text(metrics.join(' · ')),

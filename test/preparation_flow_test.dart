@@ -16,6 +16,9 @@ void main() {
     await tester.tap(find.text('Tests'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text(protocol.title), 100);
+    // Ramène la carte au milieu : sinon la barre flottante du bas peut la cacher.
+    await Scrollable.ensureVisible(tester.element(find.text(protocol.title)), alignment: 0.4);
+    await tester.pumpAndSettle();
     await tester.tap(find.text(protocol.title));
     await tester.pumpAndSettle();
   }

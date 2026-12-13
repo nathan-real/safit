@@ -48,7 +48,7 @@ class _AuthLayout extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.page),
               children: [
                 const SizedBox(height: AppSpacing.xl),
-                const SafitLogo(),
+                const SafitLogo(scale: 1.3),
                 const SizedBox(height: AppSpacing.xxl),
                 Text(title, style: textTheme.headlineMedium),
                 const SizedBox(height: AppSpacing.xs),

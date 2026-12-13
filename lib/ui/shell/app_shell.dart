@@ -4,6 +4,7 @@ import '../screens/home/home_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/results/results_screen.dart';
 import '../screens/tests/tests_screen.dart';
+import 'glass_nav_bar.dart';
 
 enum AppTab { home, tests, results, profile }
 
@@ -36,35 +37,32 @@ class AppShellState extends State<AppShell> {
       child: Scaffold(
         body: IndexedStack(
           index: _tab.index,
-          children: const [
-            HomeScreen(),
-            TestsScreen(),
-            ResultsScreen(),
-            ProfileScreen(),
-          ],
+          children: const [HomeScreen(), TestsScreen(), ResultsScreen(), ProfileScreen()],
         ),
-        bottomNavigationBar: NavigationBar(
+        // Le contenu défile sous la barre, qui est en verre.
+        extendBody: true,
+        bottomNavigationBar: GlassNavBar(
           selectedIndex: _tab.index,
-          onDestinationSelected: (i) => goTo(AppTab.values[i]),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
+          onSelected: (i) => goTo(AppTab.values[i]),
+          items: const [
+            GlassNavItem(
+              icon: Icons.home_outlined,
+              selectedIcon: Icons.home_rounded,
               label: 'Accueil',
             ),
-            NavigationDestination(
-              icon: Icon(Icons.directions_bike_outlined),
-              selectedIcon: Icon(Icons.directions_bike),
+            GlassNavItem(
+              icon: Icons.directions_bike_outlined,
+              selectedIcon: Icons.directions_bike,
               label: 'Tests',
             ),
-            NavigationDestination(
-              icon: Icon(Icons.bar_chart_outlined),
-              selectedIcon: Icon(Icons.bar_chart),
+            GlassNavItem(
+              icon: Icons.bar_chart_outlined,
+              selectedIcon: Icons.bar_chart_rounded,
               label: 'Résultats',
             ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline),
-              selectedIcon: Icon(Icons.person),
+            GlassNavItem(
+              icon: Icons.person_outline,
+              selectedIcon: Icons.person_rounded,
               label: 'Profil',
             ),
           ],

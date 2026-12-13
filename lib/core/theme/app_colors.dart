@@ -13,6 +13,13 @@ abstract final class AppColors {
   static const accent = Color(0xFFD4F53C);
   static const onAccent = Color(0xFF0B0D0F);
 
+  // Logo : dégradé turquoise → vert citron
+  static const brandTeal = Color(0xFF3CC8B4);
+  static const brandGradient = LinearGradient(
+    colors: [brandTeal, Color(0xFF9BE15D), accent],
+    stops: [0, 0.6, 1],
+  );
+
   // Texte
   static const textPrimary = Color(0xFFF5F7F8);
   static const textSecondary = Color(0xFF9BA3AB);
