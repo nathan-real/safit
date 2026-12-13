@@ -1,0 +1,50 @@
+# Fabrique l'app iPhone (safit.ipa) sur un Mac prêté par GitHub.
+#
+# Se lance tout seul à chaque push sur la branche « iphone ». Une fois ce
+# fichier sur la branche principale, on peut aussi le lancer à la main :
+# onglet « Actions » → « Build iOS » → « Run workflow ».
+# Après 10 à 15 min, télécharger « safit-ipa » en bas de la page du build, puis l'installer sur l'iPhone avec Sideloadly depuis
+# Windows (voir docs/ios/installer-sur-iphone.md).
+#
+# L'app n'est pas signée ici : Sideloadly la signe avec l'identifiant Apple
+# de la personne qui l'installe.
+name: Build iOS
+
+on:
+  push:
+    branches: [iphone]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.8
+          cache: true
+
+      - name: Dépendances
+        run: flutter pub get
+
+      - name: Tests
+        run: flutter test
+
+      - name: Compilation iOS (sans signature)
+        run: flutter build ios --release --no-codesign
+
+      - name: Fabrication du fichier .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry safit.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safit-ipa
+          path: safit.ipa
+          retention-days: 14

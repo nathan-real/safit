@@ -38,7 +38,7 @@ class CameraLabController extends ChangeNotifier {
   int exposureTimeNs = -1;
   int iso = -1;
   int afState = -1;
-  int markersPerTurn = 8;
+  int markersPerTurn = 4;
 
   FrameStats stats = FrameStats(nominalFps: 240);
   final detector = MarkDetector();

@@ -9,7 +9,7 @@ import '../../models/camera_state.dart';
 import 'camera_service.dart';
 import 'high_speed_channel.dart';
 
-/// Vraie caméra (Android), à partir du prototype validé en PFE-47.
+/// Vraie caméra (Android et iPhone), à partir du prototype validé en PFE-47.
 ///
 /// La zone de détection est celle réglée et mémorisée dans l'écran
 /// « Réglage caméra » (mode expert). La vérification allume la caméra

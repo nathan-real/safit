@@ -12,5 +12,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // Caméra haute vitesse de SAFiT (même pont que la version Android).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HighSpeedCameraPlugin") {
+      HighSpeedCameraPlugin.register(with: registrar)
+    }
   }
 }

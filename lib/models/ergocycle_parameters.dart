@@ -5,14 +5,14 @@ class ErgocycleParameters {
     required this.flywheelCircumferenceM,
     required this.flywheelTurnsPerPedalTurn,
     required this.provisional,
-    this.marksPerFlywheelTurn = 8,
+    this.marksPerFlywheelTurn = 4,
   });
 
   factory ErgocycleParameters.fromJson(Map<String, Object?> j) => ErgocycleParameters(
         flywheelMassKg: (j['flywheelMassKg'] as num).toDouble(),
         flywheelCircumferenceM: (j['flywheelCircumferenceM'] as num).toDouble(),
         flywheelTurnsPerPedalTurn: (j['flywheelTurnsPerPedalTurn'] as num).toDouble(),
-        marksPerFlywheelTurn: j['marksPerFlywheelTurn'] as int? ?? 8,
+        marksPerFlywheelTurn: j['marksPerFlywheelTurn'] as int? ?? 4,
         provisional: j['provisional'] as bool? ?? false,
       );
 
@@ -35,7 +35,8 @@ class ErgocycleParameters {
   /// Tours de volant pour un tour de pédale.
   final double flywheelTurnsPerPedalTurn;
 
-  /// Nombre de traits noirs tracés sur le volant.
+  /// Nombre de secteurs noirs sur le disque du volant (un trait détecté par
+  /// secteur). Disque validé le 09/12/2026 : 4 noirs + 4 blancs.
   final int marksPerFlywheelTurn;
 
   /// Vrai tant que les valeurs ne sont pas celles de l'ergocycle réel.
