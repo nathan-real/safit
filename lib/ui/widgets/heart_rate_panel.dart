@@ -29,7 +29,11 @@ class HeartRatePanel extends StatelessWidget {
             state: state,
             onDisconnect: allowDisconnect ? heartRate.disconnect : null,
           ),
-        SensorConnection.searching => const _Progress('Recherche de ceintures…'),
+        SensorConnection.searching => switch (state.device) {
+            null => const _Progress('Recherche de ceintures…'),
+            // Recherche automatique de la dernière ceinture utilisée.
+            final last => _Progress('Recherche de ${last.name}…', onCancel: heartRate.disconnect),
+          },
         SensorConnection.connecting => _Progress(
             state.isReconnecting
                 ? 'Connexion perdue. Reconnexion à la ceinture…'

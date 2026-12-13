@@ -55,6 +55,9 @@ class MockHeartRateService implements HeartRateService {
     _state.value = HeartRateState(foundDevices: _state.value.foundDevices);
   }
 
+  @override
+  Future<void> reconnectLast() async {}
+
   void _setConnected(HeartRateDevice device) {
     _state.value = _state.value.copyWith(
       connection: SensorConnection.connected,

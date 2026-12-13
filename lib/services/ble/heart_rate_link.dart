@@ -11,6 +11,9 @@ abstract interface class HeartRateLink {
   /// Renvoie null si tout est prêt.
   Future<HeartRateProblem?> prepare();
 
+  /// Vrai si on peut chercher tout de suite, sans rien demander à l'utilisateur.
+  Future<bool> isReady();
+
   /// Ceintures vues pendant la recherche (la même peut revenir plusieurs fois).
   Stream<HeartRateDevice> get found;
   Future<void> startScan();
@@ -55,6 +58,11 @@ class UniversalBleHeartRateLink implements HeartRateLink {
       _ => HeartRateProblem.bluetoothOff,
     };
   }
+
+  @override
+  Future<bool> isReady() async =>
+      await UniversalBle.hasPermissions() &&
+      await UniversalBle.getBluetoothAvailabilityState() == AvailabilityState.poweredOn;
 
   @override
   Stream<HeartRateDevice> get found => UniversalBle.scanStream

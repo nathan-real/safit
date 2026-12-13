@@ -232,6 +232,18 @@ class _CameraLabScreenState extends State<CameraLabScreen> {
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
         child: Column(
           children: [
+            if (session.hasTorch) ...[
+              SwitchListTile(
+                title: const Text('Flash'),
+                subtitle: Text(
+                  'Éclaire les traits en continu, aussi pendant les tests',
+                  style: textTheme.bodySmall,
+                ),
+                value: _lab.torchOn,
+                onChanged: _lab.setTorch,
+              ),
+              const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
+            ],
             SwitchListTile(
               title: const Text('Bloquer l\'exposition'),
               subtitle: Text(

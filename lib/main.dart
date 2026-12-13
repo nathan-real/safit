@@ -24,5 +24,8 @@ void main() {
   // Choix des services réels ou simulés : voir ServiceRegistry.forDevice.
   // Le compte et les réglages sont relus pendant que l'écran d'accueil s'affiche.
   final services = ServiceRegistry.forDevice()..load();
+  // Au lancement et à chaque retour dans l'app, on retrouve la dernière ceinture.
+  services.heartRate.reconnectLast();
+  AppLifecycleListener(onRestart: services.heartRate.reconnectLast);
   runApp(SafitApp(services: services));
 }

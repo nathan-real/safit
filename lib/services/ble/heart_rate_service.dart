@@ -14,5 +14,9 @@ abstract interface class HeartRateService {
   Future<void> scan();
   Future<void> connect(HeartRateDevice device);
   Future<void> disconnect();
+
+  /// Cherche la dernière ceinture utilisée et s'y connecte si elle est là.
+  /// Ne demande rien à l'utilisateur et n'affiche pas d'erreur.
+  Future<void> reconnectLast();
   void dispose();
 }

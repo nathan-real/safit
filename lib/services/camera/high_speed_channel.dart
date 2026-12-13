@@ -18,7 +18,9 @@ class HighSpeedSession {
         highSpeedOptions = (m['highSpeedOptions'] as List).cast<String>(),
         aeCompensationMin = m['aeCompensationMin'] as int? ?? 0,
         aeCompensationMax = m['aeCompensationMax'] as int? ?? 0,
-        aeCompensationStep = (m['aeCompensationStep'] as num?)?.toDouble() ?? 0;
+        aeCompensationStep = (m['aeCompensationStep'] as num?)?.toDouble() ?? 0,
+        hasTorch = m['hasTorch'] as bool? ?? false,
+        torchOn = m['torchOn'] as bool? ?? false;
 
   /// Texture Flutter où s'affiche l'aperçu.
   final int textureId;
@@ -42,6 +44,12 @@ class HighSpeedSession {
   final int aeCompensationMin;
   final int aeCompensationMax;
   final double aeCompensationStep;
+
+  /// Vrai si la caméra utilisée a un flash.
+  final bool hasTorch;
+
+  /// Vrai si le flash a été allumé au démarrage (réglage mémorisé).
+  final bool torchOn;
 
   /// Faux si le téléphone ne permet pas de corriger l'exposition.
   bool get canCompensateExposure => aeCompensationMax > aeCompensationMin && aeCompensationStep > 0;
@@ -134,6 +142,10 @@ class HighSpeedCameraChannel {
 
   /// Bloque la mise au point à sa position actuelle, ou la relâche.
   Future<void> setFocusLocked(bool locked) => _methods.invokeMethod('setFocusLocked', locked);
+
+  /// Allume ou éteint le flash en continu. Le choix est mémorisé sur le
+  /// téléphone : il s'applique à chaque démarrage de la caméra, donc aux tests.
+  Future<void> setTorch(bool on) => _methods.invokeMethod('setTorch', on);
 
   /// Commence à enregistrer la vidéo ; renvoie le chemin du futur fichier MP4.
   Future<String?> startRecording() => _methods.invokeMethod<String>('startRecording');

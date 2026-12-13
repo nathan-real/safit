@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../models/heart_rate.dart';
 import '../../models/sensor_connection.dart';
+import '../storage/local_store.dart';
 import 'heart_rate_link.dart';
 import 'heart_rate_measurement.dart';
 import 'heart_rate_service.dart';
@@ -14,13 +15,22 @@ import 'heart_rate_service.dart';
 /// on réessaie jusqu'à ce qu'elle revienne ou que l'utilisateur annule.
 /// Pendant ce temps la FC est vide : on n'affiche jamais une vieille valeur.
 class PolarHeartRateService implements HeartRateService {
-  PolarHeartRateService({HeartRateLink? link}) : _link = link ?? UniversalBleHeartRateLink();
+  PolarHeartRateService({HeartRateLink? link, this._store})
+      : _link = link ?? UniversalBleHeartRateLink();
+
+  static const _file = 'ceinture';
+
+  /// Où mémoriser la dernière ceinture connectée (null : pas mémorisée).
+  final LocalStore? _store;
 
   /// Durée maximale d'une recherche.
   static const scanTimeout = Duration(seconds: 12);
 
   /// Après la première ceinture trouvée, temps laissé pour en voir d'autres.
   static const scanExtra = Duration(seconds: 2);
+
+  /// Durée de la recherche automatique de la dernière ceinture.
+  static const reconnectTimeout = Duration(seconds: 30);
 
   static const connectTimeout = Duration(seconds: 15);
   static const retryDelay = Duration(seconds: 2);
@@ -37,6 +47,10 @@ class PolarHeartRateService implements HeartRateService {
   /// numéro n'est plus le bon a été annulée.
   int _generation = 0;
   bool _disposed = false;
+
+  /// L'utilisateur a touché « Déconnecter » ou « Annuler » : on ne se
+  /// reconnecte plus tout seul avant la prochaine connexion (ou relance de l'app).
+  bool _stoppedByUser = false;
   HeartRateDevice? _device;
   StreamSubscription<bool>? _connectionSub;
   StreamSubscription<Uint8List>? _measurementSub;
@@ -59,42 +73,90 @@ class PolarHeartRateService implements HeartRateService {
 
     final devices = <String, HeartRateDevice>{};
     HeartRateProblem? problem;
-    StreamSubscription<HeartRateDevice>? found;
-    Timer? limit;
     Timer? extra;
     try {
       problem = await _link.prepare();
       if (problem == null && _isCurrent(generation)) {
-        final done = _scanDone = Completer<void>();
-        void finish() {
-          if (!done.isCompleted) done.complete();
-        }
-
-        found = _link.found.listen((device) {
+        await _search(scanTimeout, (device, finish) {
           devices[device.id] = device;
           extra ??= Timer(scanExtra, finish);
         });
-        await _link.startScan();
-        limit = Timer(scanTimeout, finish);
-        await done.future;
         if (devices.isEmpty) problem = HeartRateProblem.notFound;
       }
     } on Exception catch (e) {
       debugPrint('Ceinture : recherche impossible : $e');
       problem = HeartRateProblem.scanFailed;
     } finally {
-      limit?.cancel();
       extra?.cancel();
-      unawaited(found?.cancel());
-      if (found != null) await _quietly(_link.stopScan());
     }
     if (!_isCurrent(generation)) return;
     _state.value = HeartRateState(foundDevices: devices.values.toList(), problem: problem);
   }
 
+  /// Cherche jusqu'à [timeout], ou jusqu'à ce que [onFound] appelle `finish`
+  /// ou que la recherche soit annulée ([_endScan]).
+  Future<void> _search(
+    Duration timeout,
+    void Function(HeartRateDevice device, void Function() finish) onFound,
+  ) async {
+    final done = _scanDone = Completer<void>();
+    void finish() {
+      if (!done.isCompleted) done.complete();
+    }
+
+    final found = _link.found.listen((device) => onFound(device, finish));
+    Timer? limit;
+    try {
+      await _link.startScan();
+      limit = Timer(timeout, finish);
+      await done.future;
+    } finally {
+      limit?.cancel();
+      unawaited(found.cancel());
+      await _quietly(_link.stopScan());
+    }
+  }
+
+  /// On cherche la ceinture avant de s'y connecter : c'est plus fiable sur
+  /// Android qu'une connexion directe à une adresse pas vue récemment.
+  @override
+  Future<void> reconnectLast() async {
+    if (_disposed || _stoppedByUser) return;
+    if (_state.value.connection != SensorConnection.disconnected) return;
+    final generation = ++_generation;
+    try {
+      final device = await _loadLast();
+      if (device == null || !await _link.isReady() || !_isCurrent(generation)) return;
+      _state.value = HeartRateState(connection: SensorConnection.searching, device: device);
+      var seen = false;
+      await _search(reconnectTimeout, (found, finish) {
+        if (found.id != device.id) return;
+        seen = true;
+        finish();
+      });
+      if (!_isCurrent(generation)) return;
+      if (seen) {
+        await connect(device);
+        return;
+      }
+    } on Exception catch (e) {
+      debugPrint('Ceinture : reconnexion automatique impossible : $e');
+    }
+    if (_isCurrent(generation)) _state.value = const HeartRateState();
+  }
+
+  Future<HeartRateDevice?> _loadLast() async {
+    final json = await _store?.read(_file);
+    if (json case {'id': final String id, 'name': final String name}) {
+      return HeartRateDevice(id: id, name: name);
+    }
+    return null;
+  }
+
   @override
   Future<void> connect(HeartRateDevice device) async {
     final generation = ++_generation;
+    _stoppedByUser = false;
     _endScan();
     final previous = _device;
     _release();
@@ -110,7 +172,14 @@ class PolarHeartRateService implements HeartRateService {
 
     // La première tentative échoue parfois sur Android sans raison : on en fait deux.
     for (var attempt = 0; attempt < 2; attempt++) {
-      if (await _open(device, generation) || !_isCurrent(generation)) return;
+      if (await _open(device, generation)) {
+        final store = _store;
+        if (store != null) {
+          await _quietly(store.write(_file, {'id': device.id, 'name': device.name}));
+        }
+        return;
+      }
+      if (!_isCurrent(generation)) return;
     }
     _device = null;
     _state.value = HeartRateState(
@@ -122,6 +191,7 @@ class PolarHeartRateService implements HeartRateService {
   @override
   Future<void> disconnect() async {
     _generation++;
+    _stoppedByUser = true;
     _endScan();
     final device = _device;
     _device = null;

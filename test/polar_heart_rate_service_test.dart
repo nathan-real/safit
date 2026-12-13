@@ -8,8 +8,21 @@ import 'package:safit/models/heart_rate.dart';
 import 'package:safit/models/sensor_connection.dart';
 import 'package:safit/services/ble/heart_rate_link.dart';
 import 'package:safit/services/ble/polar_heart_rate_service.dart';
+import 'package:safit/services/storage/local_store.dart';
 
 const _belt = HeartRateDevice(id: 'aa:bb', name: 'Polar H10 12345678');
+
+/// Fichiers gardés en mémoire.
+class _FakeStore implements LocalStore {
+  final files = <String, Object?>{};
+
+  @override
+  Future<Object?> read(String name) async => files[name];
+  @override
+  Future<void> write(String name, Object? json) async => files[name] = json;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// Faux Bluetooth, piloté à la main.
 class _FakeLink implements HeartRateLink {
@@ -17,6 +30,7 @@ class _FakeLink implements HeartRateLink {
   int failures = 0;
   Completer<void>? pendingConnect;
   bool batteryFails = false;
+  bool ready = true;
   int connects = 0;
   int disconnects = 0;
   bool scanning = false;
@@ -29,6 +43,8 @@ class _FakeLink implements HeartRateLink {
 
   @override
   Future<HeartRateProblem?> prepare() async => problem;
+  @override
+  Future<bool> isReady() async => ready;
   @override
   Stream<HeartRateDevice> get found => foundController.stream;
   @override
@@ -61,12 +77,14 @@ class _FakeLink implements HeartRateLink {
 void main() {
   late _FakeLink link;
   late PolarHeartRateService service;
+  late _FakeStore store;
 
   HeartRateState state() => service.state.value;
 
   void run(void Function(FakeAsync async) body) => fakeAsync((async) {
         link = _FakeLink();
-        service = PolarHeartRateService(link: link);
+        store = _FakeStore();
+        service = PolarHeartRateService(link: link, store: store);
         body(async);
         service.dispose();
         async.flushMicrotasks();
@@ -203,6 +221,64 @@ void main() {
       async.elapse(const Duration(minutes: 1));
       expect(link.connects, connects);
       expect(state().connection, SensorConnection.disconnected);
+    });
+  });
+
+  test('La dernière ceinture est retrouvée au lancement suivant', () {
+    run((async) {
+      connect(async);
+      service.dispose();
+      async.flushMicrotasks();
+
+      service = PolarHeartRateService(link: link, store: store)..reconnectLast();
+      async.flushMicrotasks();
+      expect(state().connection, SensorConnection.searching);
+      expect(state().device!.name, _belt.name);
+
+      link.foundController.add(const HeartRateDevice(id: 'autre', name: 'Autre ceinture'));
+      async.flushMicrotasks();
+      expect(state().connection, SensorConnection.searching);
+
+      link.foundController.add(_belt);
+      async.flushMicrotasks();
+      expect(state().isConnected, isTrue);
+      expect(link.scanning, isFalse);
+    });
+  });
+
+  test('Reconnexion automatique : reste discrète si rien n\'est possible', () {
+    run((async) {
+      // Aucune ceinture mémorisée.
+      service.reconnectLast();
+      async.flushMicrotasks();
+      expect(link.scanning, isFalse);
+
+      store.files['ceinture'] = {'id': _belt.id, 'name': _belt.name};
+      // Bluetooth éteint ou accès refusé.
+      link.ready = false;
+      service.reconnectLast();
+      async.flushMicrotasks();
+      expect(link.scanning, isFalse);
+
+      // Ceinture absente.
+      link.ready = true;
+      service.reconnectLast();
+      async.elapse(PolarHeartRateService.reconnectTimeout);
+      expect(state().connection, SensorConnection.disconnected);
+      expect(state().problem, isNull);
+      expect(link.scanning, isFalse);
+    });
+  });
+
+  test('Après « Déconnecter », pas de reconnexion automatique', () {
+    run((async) {
+      connect(async);
+      service.disconnect();
+      async.flushMicrotasks();
+      service.reconnectLast();
+      async.flushMicrotasks();
+      expect(state().connection, SensorConnection.disconnected);
+      expect(link.scanning, isFalse);
     });
   });
 

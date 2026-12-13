@@ -57,7 +57,7 @@ class ServiceRegistry {
     const simulatedBelt = bool.fromEnvironment('CEINTURE_SIMULEE');
     final isPhone = Platform.isAndroid || Platform.isIOS;
     final HeartRateService heartRate =
-        isPhone && !simulatedBelt ? PolarHeartRateService() : MockHeartRateService();
+        isPhone && !simulatedBelt ? PolarHeartRateService(store: store) : MockHeartRateService();
     final ergocycle = LocalErgocycleService(store);
     final CameraService camera;
     final TestDataService testData;
